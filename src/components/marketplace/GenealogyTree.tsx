@@ -2,7 +2,7 @@
 
 import React, { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { getInscriptionPreviewUrl, type InscriptionSummary, type InscriptionGenealogy, fetchInscriptionChildrenPage, fetchInscriptionSummariesBatch, fetchChildInscriptionsPage } from "@/lib/ordinals/inscription";
+import { getInscriptionPreviewUrl, type InscriptionSummary, type InscriptionGenealogy, fetchInscriptionChildrenPage, fetchInscriptionSummariesBatch, fetchChildInscriptionsPage, fetchParentIds } from "@/lib/ordinals/inscription";
 import { truncateInscriptionId } from "@/utils/format";
 import { Loader } from "@/components/crt";
 
@@ -110,7 +110,7 @@ export function GenealogyTree({ inscriptionId, initialGenealogy }: GenealogyTree
   const loadMoreParents = useCallback(async () => {
     if (!genealogy || !genealogy.hasMoreParents) return;
     const nextPage = parentPage + 1;
-    const result = await fetchInscriptionChildrenPage(inscriptionId, nextPage);
+    const result = await fetchParentIds(inscriptionId, nextPage);
     const newSummaries = await fetchInscriptionSummariesBatch(result.ids);
     setGenealogy((prev) =>
       prev
@@ -211,7 +211,7 @@ export function GenealogyTree({ inscriptionId, initialGenealogy }: GenealogyTree
                 </div>
               </div>
             ))}
-            {genealogy.hasMoreParents && parentCount > PAGE_SIZE && (
+            {genealogy.hasMoreParents && parentCount >= PAGE_SIZE && (
               <div className="genealogy-load-more-row">
                 <button
                   onClick={loadMoreParents}
@@ -315,7 +315,7 @@ export function GenealogyTree({ inscriptionId, initialGenealogy }: GenealogyTree
                 </div>
               );
             })}
-            {genealogy.hasMoreChildren && childCount > PAGE_SIZE && (
+            {genealogy.hasMoreChildren && childCount >= PAGE_SIZE && (
               <div className="genealogy-load-more-row">
                 <button
                   onClick={loadMoreChildren}
