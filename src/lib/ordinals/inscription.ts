@@ -259,46 +259,24 @@ export async function fetchInscriptionSummariesBatch(ids: string[]): Promise<Ins
 }
 
 /**
- * Fetch all parent IDs for an inscription across all pages.
- */
-async function fetchAllParentIds(inscriptionId: string): Promise<{ ids: string[]; hasMore: boolean }> {
-  const allIds: string[] = [];
-  let page = 0;
-  let hasMore = false;
-
-  do {
-    const result = await fetchParentIds(inscriptionId, page);
-    allIds.push(...result.ids);
-    hasMore = result.more;
-    page++;
-  } while (hasMore);
-
-  return { ids: allIds, hasMore };
-}
-
-/**
- * Fetch the full genealogy tree for an inscription.
- * Fetches all parent IDs across all pages first, then batch-fetches full details.
- * Children are fetched via the direct endpoint (which returns all children at once).
+ * Fetch the full genealogy tree for an inscription using efficient direct endpoints.
+ * 1. Call GET /r/parents/{id}/inscriptions → full parent details in ONE call
+ * 2. Call GET /r/children/{id}/inscriptions → full child details in ONE call
  * Times out after 15 seconds to avoid hanging the UI.
  */
 export async function getInscriptionGenealogyV2(
   inscriptionId: string
 ): Promise<InscriptionGenealogy> {
   const fetchGenealogy = async () => {
-    const [parentIdsResult, childResult] = await Promise.all([
-      fetchAllParentIds(inscriptionId),
+    const [parentResult, childResult] = await Promise.all([
+      fetchParentInscriptionsPage(inscriptionId),
       fetchChildInscriptionsPage(inscriptionId),
     ]);
 
-    const parents = parentIdsResult.ids.length > 0
-      ? await fetchInscriptionSummariesBatch(parentIdsResult.ids)
-      : [];
-
     return {
-      parents,
+      parents: parentResult.parents,
       children: childResult.children,
-      hasMoreParents: false,
+      hasMoreParents: parentResult.more,
       hasMoreChildren: childResult.more,
     };
   };
