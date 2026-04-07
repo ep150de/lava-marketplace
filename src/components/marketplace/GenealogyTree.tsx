@@ -2,8 +2,7 @@
 
 import React, { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { getInscriptionPreviewUrl, type InscriptionSummary, type InscriptionGenealogy, fetchInscriptionSummariesBatch } from "@/lib/ordinals/inscription";
-import { fetchInscriptionChildrenPage } from "@/lib/ordinals/inscription";
+import { getInscriptionPreviewUrl, type InscriptionSummary, type InscriptionGenealogy, fetchInscriptionChildrenPage, fetchInscriptionSummariesBatch, fetchChildInscriptionsPage } from "@/lib/ordinals/inscription";
 import { truncateInscriptionId } from "@/utils/format";
 import { Loader } from "@/components/crt";
 
@@ -56,7 +55,6 @@ export function GenealogyTree({ inscriptionId, initialGenealogy }: GenealogyTree
 
         const nextPage = localPage + 1;
         const result = await fetchInscriptionChildrenPage(childId, nextPage);
-        const newSummaries = await fetchInscriptionSummariesBatch(result.ids);
 
         setChildTrees((prev) => {
           const current = prev[childId];
@@ -65,7 +63,7 @@ export function GenealogyTree({ inscriptionId, initialGenealogy }: GenealogyTree
             ...prev,
             [childId]: {
               ...current,
-              children: [...current.children, ...newSummaries],
+              children: [...current.children, ...result.ids.map(id => ({ id, number: 0, output: "", timestamp: 0, parents: [], children: [] }))],
               hasMore: result.more,
               page: nextPage,
               loading: false,
@@ -76,18 +74,17 @@ export function GenealogyTree({ inscriptionId, initialGenealogy }: GenealogyTree
         localPage = nextPage;
       };
 
-      const result = await fetchInscriptionChildrenPage(childId, 0);
-      const summaries = await fetchInscriptionSummariesBatch(result.ids);
+      const result = await fetchChildInscriptionsPage(childId);
 
       setChildTrees((prev) => ({
         ...prev,
         [childId]: {
-          children: summaries,
+          children: result.children,
           hasMore: result.more,
           page: 0,
           expanded: true,
           loading: false,
-          remaining: result.ids.length,
+          remaining: result.children.length,
           loadMore,
         },
       }));

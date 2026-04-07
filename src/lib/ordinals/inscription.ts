@@ -114,6 +114,83 @@ export async function fetchInscriptionChildrenPage(
 }
 
 /**
+ * Fetch paginated parent inscription IDs for a given inscription.
+ * Used for collection membership verification.
+ */
+export async function fetchParentIds(
+  inscriptionId: string,
+  page: number = 0
+): Promise<{ ids: string[]; more: boolean }> {
+  const url = `https://ordinals.com/r/parents/${inscriptionId}/${page}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+
+  if (!res.ok) {
+    return { ids: [], more: false };
+  }
+
+  const data: PageResponse = await res.json();
+  return { ids: data.ids, more: data.more };
+}
+
+/**
+ * Fetch full parent inscription details for a given inscription.
+ * Returns all parents in a single call - no need to fetch IDs then details separately.
+ */
+export async function fetchParentInscriptionsPage(
+  inscriptionId: string
+): Promise<{ parents: InscriptionSummary[]; more: boolean }> {
+  const url = `https://ordinals.com/r/parents/${inscriptionId}/inscriptions`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+
+  if (!res.ok) {
+    return { parents: [], more: false };
+  }
+
+  const data = await res.json();
+  return {
+    parents: (data.parents || []).map((p: BatchInscriptionResponse) => ({
+      id: p.id,
+      number: p.number,
+      output: p.output,
+      timestamp: p.timestamp,
+      contentType: p.content_type,
+      parents: p.parents || [],
+      children: p.children || [],
+    })),
+    more: data.more || false,
+  };
+}
+
+/**
+ * Fetch full child inscription details for a given inscription.
+ * Returns all children in a single call - no need to fetch IDs then details separately.
+ */
+export async function fetchChildInscriptionsPage(
+  inscriptionId: string
+): Promise<{ children: InscriptionSummary[]; more: boolean }> {
+  const url = `https://ordinals.com/r/children/${inscriptionId}/inscriptions`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+
+  if (!res.ok) {
+    return { children: [], more: false };
+  }
+
+  const data = await res.json();
+  return {
+    children: (data.children || []).map((c: BatchInscriptionResponse) => ({
+      id: c.id,
+      number: c.number,
+      output: c.output,
+      timestamp: c.timestamp,
+      contentType: c.content_type,
+      parents: c.parents || [],
+      children: c.children || [],
+    })),
+    more: data.more || false,
+  };
+}
+
+/**
  * Fetch full inscription info from ordinals.com /inscription endpoint.
  */
 export async function fetchInscriptionInfo(inscriptionId: string): Promise<InscriptionInfo | null> {
@@ -182,33 +259,25 @@ export async function fetchInscriptionSummariesBatch(ids: string[]): Promise<Ins
 }
 
 /**
- * Fetch the full genealogy tree for an inscription using efficient batch endpoints.
- * 1. Call GET /r/inscription/{id} once → get parents[] and children[] IDs directly
- * 2. Call POST /inscriptions with all IDs → get all metadata in ONE batch
+ * Fetch the full genealogy tree for an inscription using efficient direct endpoints.
+ * 1. Call GET /r/parents/{id}/inscriptions → full parent details in ONE call
+ * 2. Call GET /r/children/{id}/inscriptions → full child details in ONE call
  * Times out after 15 seconds to avoid hanging the UI.
  */
 export async function getInscriptionGenealogyV2(
   inscriptionId: string
 ): Promise<InscriptionGenealogy> {
   const fetchGenealogy = async () => {
-    const info = await fetchInscriptionInfo(inscriptionId);
-
-    if (!info) {
-      return { parents: [], children: [], hasMoreParents: false, hasMoreChildren: false };
-    }
-
-    const allIds = [...info.parents, ...info.children];
-    const summaries = await fetchInscriptionSummariesBatch(allIds);
-
-    const parentIdsSet = new Set(info.parents);
-    const parents = summaries.filter((s) => parentIdsSet.has(s.id));
-    const children = summaries.filter((s) => !parentIdsSet.has(s.id));
+    const [parentResult, childResult] = await Promise.all([
+      fetchParentInscriptionsPage(inscriptionId),
+      fetchChildInscriptionsPage(inscriptionId),
+    ]);
 
     return {
-      parents,
-      children,
-      hasMoreParents: false,
-      hasMoreChildren: false,
+      parents: parentResult.parents,
+      children: childResult.children,
+      hasMoreParents: parentResult.more,
+      hasMoreChildren: childResult.more,
     };
   };
 
@@ -241,19 +310,17 @@ export async function isCollectionInscription(
   inscription: InscriptionData,
   preFetchedParents?: string[]
 ): Promise<boolean> {
-  // If no parent IDs configured, we can't filter by collection
   if (config.collection.parentInscriptionIds.length === 0) return true;
 
-  // Check cache first
   const cached = collectionCache.get(inscription.inscriptionId);
   if (cached !== undefined) return cached;
 
   try {
     const parents = preFetchedParents !== undefined
       ? preFetchedParents
-      : await fetchInscriptionInfo(inscription.inscriptionId).then((info) => info?.parents ?? null);
+      : await fetchParentIds(inscription.inscriptionId).then((result) => result.ids);
 
-    if (!parents) return false;
+    if (!parents || parents.length === 0) return false;
 
     const configParents = new Set(config.collection.parentInscriptionIds);
     const isMatch = parents.some((pid) => configParents.has(pid));
@@ -262,7 +329,6 @@ export async function isCollectionInscription(
     return isMatch;
   } catch (err) {
     console.error(`Failed to verify collection membership for ${inscription.inscriptionId}:`, err);
-    // On error, return false (safe default — don't allow unverified inscriptions)
     return false;
   }
 }
