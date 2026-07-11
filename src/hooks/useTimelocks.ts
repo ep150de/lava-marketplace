@@ -22,6 +22,7 @@ export function useTimelocks() {
   const [timelocks, setTimelocks] = useState<TimelockRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastSynced, setLastSynced] = useState<Date | null>(null);
 
   const fetchTimelocks = useCallback(async () => {
     if (!adapter || !ordinalsAddress || !paymentAddress) {
@@ -60,6 +61,7 @@ export function useTimelocks() {
         // Merge: Nostr takes precedence, localStorage fills gaps
         const merged = mergeTimelocks(nostrTimelocks, localRecords);
         setTimelocks(merged);
+        setLastSynced(new Date());
       } catch (nostrErr) {
         console.warn("[useTimelocks] Nostr fetch failed, using localStorage only:", nostrErr);
         // Keep localStorage data if Nostr fails
@@ -86,10 +88,22 @@ export function useTimelocks() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ordinalsAddress, adapter]);
 
+  // Poll Nostr every 30 seconds to pick up changes from other devices
+  useEffect(() => {
+    if (!ordinalsAddress || !adapter) return;
+
+    const interval = setInterval(() => {
+      fetchTimelocks();
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, [ordinalsAddress, adapter, fetchTimelocks]);
+
   return {
     timelocks,
     loading,
     error,
+    lastSynced,
     refetch: fetchTimelocks,
   };
 }

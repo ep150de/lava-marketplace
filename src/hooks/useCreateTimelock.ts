@@ -151,8 +151,27 @@ export function useCreateTimelock() {
         // Save to localStorage first (instant backup)
         saveTimelock(ordinalsAddress, timelockData);
 
-        // Publish to Nostr (encrypted)
-        await publishTimelock(timelockData, nostrPrivateKey);
+        // Publish to Nostr (encrypted) with retry logic
+        let nostrPublishSucceeded = false;
+        const maxRetries = 3;
+        const retryDelays = [1000, 2000, 4000];
+
+        for (let attempt = 0; attempt < maxRetries; attempt++) {
+          try {
+            await publishTimelock(timelockData, nostrPrivateKey);
+            nostrPublishSucceeded = true;
+            break;
+          } catch (nostrErr) {
+            console.warn(`[useCreateTimelock] Nostr publish attempt ${attempt + 1} failed:`, nostrErr);
+            if (attempt < maxRetries - 1) {
+              await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+            }
+          }
+        }
+
+        if (!nostrPublishSucceeded) {
+          throw new Error("Failed to publish timelock to Nostr after 3 attempts. Timelock is saved locally but won't sync to other devices.");
+        }
 
         setState({
           step: "complete",

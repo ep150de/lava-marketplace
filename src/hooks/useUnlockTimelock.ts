@@ -28,6 +28,7 @@ export interface UnlockTimelockState {
     | "error";
   error?: string;
   txid?: string;
+  nostrSyncFailed?: boolean;
 }
 
 /**
@@ -121,28 +122,43 @@ export function useUnlockTimelock() {
           unlockTxid: txid,
         });
 
-        // Update Nostr (NIP-33 replacement)
-        try {
-          const nostrMessage = getNostrKeyDerivationMessage();
-          const { signature: nostrSig } = await adapter.signMessage({
-            address: paymentAddress,
-            message: nostrMessage,
-          });
-          const { privateKey: nostrPrivateKey } = deriveNostrKeypair(nostrSig);
+        // Update Nostr (NIP-33 replacement) with retry logic
+        let nostrUpdateSucceeded = false;
+        const maxRetries = 3;
+        const retryDelays = [1000, 2000, 4000]; // Exponential backoff
 
-          await updateTimelockStatus(
-            {
-              ...timelock,
-              status: "unlocked",
-              unlockTxid: txid,
-            },
-            nostrPrivateKey
-          );
-        } catch (nostrErr) {
-          console.warn("[useUnlockTimelock] Nostr update failed (localStorage is up to date):", nostrErr);
+        for (let attempt = 0; attempt < maxRetries; attempt++) {
+          try {
+            const nostrMessage = getNostrKeyDerivationMessage();
+            const { signature: nostrSig } = await adapter.signMessage({
+              address: paymentAddress,
+              message: nostrMessage,
+            });
+            const { privateKey: nostrPrivateKey } = deriveNostrKeypair(nostrSig);
+
+            await updateTimelockStatus(
+              {
+                ...timelock,
+                status: "unlocked",
+                unlockTxid: txid,
+              },
+              nostrPrivateKey
+            );
+            nostrUpdateSucceeded = true;
+            break;
+          } catch (nostrErr) {
+            console.warn(`[useUnlockTimelock] Nostr update attempt ${attempt + 1} failed:`, nostrErr);
+            if (attempt < maxRetries - 1) {
+              await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+            }
+          }
         }
 
-        setState({ step: "complete", txid });
+        if (!nostrUpdateSucceeded) {
+          console.warn("[useUnlockTimelock] All Nostr update attempts failed. Status will sync on next poll.");
+        }
+
+        setState({ step: "complete", txid, nostrSyncFailed: !nostrUpdateSucceeded });
       } catch (err) {
         console.error("Unlock timelock failed:", err);
         setState({
