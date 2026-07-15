@@ -11,6 +11,7 @@ import {
 } from "@/lib/nostr";
 import { parseSatpoint, isCollectionInscription } from "@/lib/ordinals";
 import type { InscriptionData } from "@/lib/ordinals";
+import { upsertCachedListing } from "@/lib/listings/storage";
 import config from "../../marketplace.config";
 
 export interface CreateListingState {
@@ -114,6 +115,23 @@ export function useCreateListing() {
           },
           nostrPrivateKey
         );
+
+        // Save to localStorage cache for instant display
+        upsertCachedListing({
+          psbtBase64: signedPsbt,
+          collectionSlug: marketScope === "lava-lamps" ? config.collection.slug : "all-ordinals",
+          inscriptionId: inscription.inscriptionId,
+          priceSats,
+          sellerAddress: ordinalsAddress,
+          utxo: `${utxoTxid}:${utxoVout}`,
+          inscriptionOffset,
+          utxoValue: inscription.outputValue,
+          listedAt: Math.floor(Date.now() / 1000),
+          contentType: inscription.contentType,
+          marketScope,
+          nostrEventId: eventId,
+          nostrPubkey: "", // Will be populated on next Nostr query
+        });
 
         setState({ step: "complete", eventId });
       } catch (err) {

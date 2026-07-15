@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { queryListings, type ListingQueryScope, type ListingWithNostr } from "@/lib/nostr";
 import { verifyUtxoUnspent } from "@/lib/psbt";
+import { loadCachedListings, saveCachedListings } from "@/lib/listings/storage";
 
 interface UseListingsOptions {
   /** Skip on-chain UTXO verification (for activity feed that needs all listings including sold). Default: false */
@@ -28,10 +29,26 @@ export function useListings(scope: ListingQueryScope = "lava-lamps", options?: U
   const fetchListings = useCallback(async () => {
     try {
       setError(null);
+
+      // Step 1: Load from localStorage cache (instant, no network)
+      const cachedListings = loadCachedListings();
+
+      // Show cached listings immediately if available
+      if (cachedListings.length > 0) {
+        setListings(cachedListings);
+        setLoading(false);
+      }
+
+      // Step 2: Fetch from Nostr
       const results = await queryListings(scope);
 
       // Optimistic: show all listings immediately
       setListings(results);
+
+      // Update cache with Nostr results
+      if (results.length > 0) {
+        saveCachedListings(results);
+      }
 
       // Then verify UTXOs on-chain and filter out spent ones (unless skipped)
       if (!skipVerify && results.length > 0) {

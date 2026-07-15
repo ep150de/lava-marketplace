@@ -8,6 +8,7 @@ import { useListings } from "@/hooks/useListings";
 import { useWallet } from "@/hooks/useWallet";
 import { cancelListing, deriveNostrKeypair, getNostrKeyDerivationMessage, type MarketScope } from "@/lib/nostr";
 import { isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
+import { removeCachedListing } from "@/lib/listings/storage";
 import type { ListingWithNostr } from "@/lib/nostr";
 import { formatBtc, formatSats, truncateInscriptionId, formatTimeAgo } from "@/utils/format";
 import { useRouter } from "next/navigation";
@@ -77,6 +78,9 @@ export default function MyListingsPage() {
       // Publish cancellation (NIP-33 replacement + NIP-09 deletion)
       await cancelListing(listing.nostrEventId, listing.inscriptionId, listing.collectionSlug, privateKey);
 
+      // Remove from localStorage cache
+      removeCachedListing(listing.inscriptionId);
+
       // Refresh listings
       await refreshListings();
     } catch (err) {
@@ -107,6 +111,8 @@ export default function MyListingsPage() {
           listing.collectionSlug,
           privateKey
         );
+        // Remove from localStorage cache
+        removeCachedListing(listing.inscriptionId);
       }
 
       await refreshListings();

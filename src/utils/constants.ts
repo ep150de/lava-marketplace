@@ -26,6 +26,7 @@ export const NOSTR_LABEL_NAMESPACE = "lava-marketplace";
 // Marketplace
 export const MAX_LISTING_AGE_HOURS = 168; // 7 days before stale warning
 export const LISTING_CHECK_INTERVAL_MS = 30000; // Check UTXO validity every 30s
+export const LISTING_LOCALSTORAGE_KEY = "lava-listings"; // localStorage cache key
 
 // Timelock (Trust Fund)
 export const TIMELOCK_SEQUENCE = 0xfffffffe; // nSequence that enables CLTV but disables RBF-style relative lock
