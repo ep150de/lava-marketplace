@@ -9,8 +9,9 @@ import {
   type ListingWithNostr,
 } from "@/lib/nostr";
 import { verifyUtxoUnspent } from "@/lib/psbt";
-import { loadCachedListings, saveCachedListings, upsertCachedListing } from "@/lib/listings/storage";
+import { loadCachedListings, saveCachedListings, upsertCachedListing, removeCachedListing } from "@/lib/listings/storage";
 import { NOSTR_LISTING_KIND, NOSTR_LABEL_NAMESPACE } from "@/utils/constants";
+import { onSyncMessage } from "@/lib/nostr";
 
 // Subscription closer interface (matches nostr-tools SubCloser)
 interface SubCloser {
@@ -177,6 +178,28 @@ export function useListings(scope: ListingQueryScope = "lava-lamps", options?: U
       }
     };
   }, [scope]);
+
+  // Listen for broadcast messages from other tabs
+  useEffect(() => {
+    const unsubscribe = onSyncMessage((message) => {
+      if (message.type === "listing-created") {
+        console.log("[BroadcastChannel] Listing created in another tab:", message.inscriptionId);
+        // Refresh to get the new listing from Nostr
+        fetchListings();
+      } else if (message.type === "listing-cancelled") {
+        console.log("[BroadcastChannel] Listing cancelled in another tab:", message.inscriptionId);
+        // Remove from local state immediately
+        setListings((prev) => prev.filter((l) => l.inscriptionId !== message.inscriptionId));
+        // Also remove from cache
+        removeCachedListing(message.inscriptionId);
+      } else if (message.type === "refresh-listings") {
+        console.log("[BroadcastChannel] Refresh listings requested");
+        fetchListings();
+      }
+    });
+
+    return unsubscribe;
+  }, [fetchListings]);
 
   /**
    * Verify a listing's UTXO is still unspent

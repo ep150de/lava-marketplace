@@ -15,6 +15,7 @@ import type { TimelockEncryptedContent } from "@/lib/nostr/timelock-schema";
 import { NOSTR_LISTING_KIND, NOSTR_LABEL_NAMESPACE, NOSTR_TIMELOCK_LABEL } from "@/utils/constants";
 import { decrypt, getConversationKey } from "nostr-tools/nip44";
 import { getPublicKey } from "nostr-tools";
+import { onSyncMessage } from "@/lib/nostr";
 
 // Subscription closer interface (matches nostr-tools SubCloser)
 interface SubCloser {
@@ -167,6 +168,32 @@ export function useTimelocks() {
       }
     };
   }, []);
+
+  // Listen for broadcast messages from other tabs
+  useEffect(() => {
+    const unsubscribe = onSyncMessage((message) => {
+      if (message.type === "timelock-created") {
+        console.log("[BroadcastChannel] Timelock created in another tab:", message.lockTxid);
+        // Refresh to get the new timelock
+        fetchTimelocks();
+      } else if (message.type === "timelock-unlocked") {
+        console.log("[BroadcastChannel] Timelock unlocked in another tab:", message.lockTxid);
+        // Update local state immediately
+        setTimelocks((prev) =>
+          prev.map((t) =>
+            t.lockTxid === message.lockTxid && t.lockVout === message.lockVout
+              ? { ...t, status: "unlocked", unlockTxid: message.unlockTxid }
+              : t
+          )
+        );
+      } else if (message.type === "refresh-timelocks") {
+        console.log("[BroadcastChannel] Refresh timelocks requested");
+        fetchTimelocks();
+      }
+    });
+
+    return unsubscribe;
+  }, [fetchTimelocks]);
 
   return {
     timelocks,

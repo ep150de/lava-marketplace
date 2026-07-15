@@ -12,6 +12,7 @@ import {
 import { parseSatpoint, isCollectionInscription } from "@/lib/ordinals";
 import type { InscriptionData } from "@/lib/ordinals";
 import { upsertCachedListing } from "@/lib/listings/storage";
+import { broadcastMessage } from "@/lib/nostr";
 import config from "../../marketplace.config";
 
 export interface CreateListingState {
@@ -131,6 +132,13 @@ export function useCreateListing() {
           marketScope,
           nostrEventId: eventId,
           nostrPubkey: "", // Will be populated on next Nostr query
+        });
+
+        // Broadcast to other tabs
+        broadcastMessage({
+          type: "listing-created",
+          inscriptionId: inscription.inscriptionId,
+          eventId,
         });
 
         setState({ step: "complete", eventId });

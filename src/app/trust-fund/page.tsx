@@ -10,6 +10,7 @@ import { useWallet } from "@/hooks/useWallet";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { isLocktimeExpired } from "@/lib/psbt/timelock-script";
 import { exportTimelocksBackup } from "@/lib/timelock/export";
+import { formatTimeAgo } from "@/utils/format";
 import type { TimelockRecord } from "@/lib/nostr/timelock-schema";
 
 type FilterMode = "all" | "locked" | "expired" | "unlocked";
@@ -17,7 +18,7 @@ type FilterMode = "all" | "locked" | "expired" | "unlocked";
 export default function TrustFundPage() {
   const { connected, ordinalsAddress } = useWallet();
   const { blockHeight } = useMarketplaceContext();
-  const { timelocks, loading, error, refetch } = useTimelocks();
+  const { timelocks, loading, error, refetch, lastSynced } = useTimelocks();
 
   const [createFormOpen, setCreateFormOpen] = useState(false);
   const [unlockTarget, setUnlockTarget] = useState<TimelockRecord | null>(null);
@@ -132,6 +133,11 @@ export default function TrustFundPage() {
           )}
         </div>
         <div className="flex items-center gap-2">
+          {lastSynced && (
+            <span className="text-crt-dim text-[10px] hidden sm:inline">
+              SYNCED {formatTimeAgo(Math.floor(lastSynced.getTime() / 1000))}
+            </span>
+          )}
           <Button variant="ghost" size="sm" onClick={refetch} disabled={loading}>
             {loading ? "SYNCING..." : "SYNC"}
           </Button>

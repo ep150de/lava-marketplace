@@ -40,3 +40,10 @@ export {
   clearQueue,
   initSyncQueue,
 } from "./sync-queue";
+export {
+  initBroadcastChannel,
+  broadcastMessage,
+  onSyncMessage,
+  closeBroadcastChannel,
+  type SyncMessage,
+} from "./broadcast-channel";

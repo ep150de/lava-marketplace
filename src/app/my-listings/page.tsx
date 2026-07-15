@@ -9,6 +9,7 @@ import { useWallet } from "@/hooks/useWallet";
 import { cancelListing, deriveNostrKeypair, getNostrKeyDerivationMessage, type MarketScope } from "@/lib/nostr";
 import { isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
 import { removeCachedListing } from "@/lib/listings/storage";
+import { broadcastMessage } from "@/lib/nostr";
 import type { ListingWithNostr } from "@/lib/nostr";
 import { formatBtc, formatSats, truncateInscriptionId, formatTimeAgo } from "@/utils/format";
 import { useRouter } from "next/navigation";
@@ -81,6 +82,13 @@ export default function MyListingsPage() {
       // Remove from localStorage cache
       removeCachedListing(listing.inscriptionId);
 
+      // Broadcast to other tabs
+      broadcastMessage({
+        type: "listing-cancelled",
+        inscriptionId: listing.inscriptionId,
+        eventId: listing.nostrEventId,
+      });
+
       // Refresh listings
       await refreshListings();
     } catch (err) {
@@ -113,6 +121,12 @@ export default function MyListingsPage() {
         );
         // Remove from localStorage cache
         removeCachedListing(listing.inscriptionId);
+        // Broadcast to other tabs
+        broadcastMessage({
+          type: "listing-cancelled",
+          inscriptionId: listing.inscriptionId,
+          eventId: listing.nostrEventId,
+        });
       }
 
       await refreshListings();

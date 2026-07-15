@@ -9,6 +9,8 @@ interface StatusBarProps {
   blockHeight?: number;
   network?: string;
   connected?: boolean;
+  nostrConnected?: boolean;
+  nostrRelayCount?: number;
   className?: string;
 }
 
@@ -18,6 +20,8 @@ export default function StatusBar({
   blockHeight,
   network = "MAINNET",
   connected = false,
+  nostrConnected = false,
+  nostrRelayCount = 0,
   className = "",
 }: StatusBarProps) {
   const [clock, setClock] = useState("");
@@ -58,6 +62,13 @@ export default function StatusBar({
 
       {/* Right side — network info (BLOCK and NETWORK hidden on mobile) */}
       <div className="flex items-center gap-2 sm:gap-4">
+        {/* Nostr status */}
+        <span className="flex items-center gap-1" title={`Nostr: ${nostrConnected ? `${nostrRelayCount} relays connected` : 'Disconnected'}`}>
+          <span className="text-crt-dim hidden sm:inline">NOSTR:</span>
+          <span className={nostrConnected ? "text-green-500" : "text-red-500"}>
+            {nostrConnected ? "●" : "○"}
+          </span>
+        </span>
         {blockHeight && (
           <span className="hidden sm:flex items-center gap-1">
             <span className="text-crt-dim">BLOCK:</span>

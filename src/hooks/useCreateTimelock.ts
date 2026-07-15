@@ -10,6 +10,7 @@ import {
 } from "@/lib/nostr";
 import type { TimelockEncryptedContent } from "@/lib/nostr/timelock-schema";
 import { saveTimelock } from "@/lib/timelock/storage";
+import { broadcastMessage } from "@/lib/nostr";
 import { parseSatpoint } from "@/lib/ordinals";
 import type { InscriptionData } from "@/lib/ordinals";
 import { MEMPOOL_API } from "@/utils/constants";
@@ -172,6 +173,13 @@ export function useCreateTimelock() {
         if (!nostrPublishSucceeded) {
           throw new Error("Failed to publish timelock to Nostr after 3 attempts. Timelock is saved locally but won't sync to other devices.");
         }
+
+        // Broadcast to other tabs
+        broadcastMessage({
+          type: "timelock-created",
+          lockTxid: txid,
+          lockVout: 0, // Timelock is always output 0
+        });
 
         setState({
           step: "complete",

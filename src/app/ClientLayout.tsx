@@ -8,17 +8,20 @@ import { Header, Nav, Footer } from "@/components/layout";
 import { ConnectButton, WalletModal } from "@/components/wallet";
 import { useWalletContext } from "@/context/WalletContext";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
-import { initSyncQueue } from "@/lib/nostr";
+import { useNostrStatus } from "@/hooks/useNostrStatus";
+import { initSyncQueue, initBroadcastChannel } from "@/lib/nostr";
 import config from "../../marketplace.config";
 
 function InnerLayout({ children }: { children: React.ReactNode }) {
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const { connected, type, ordinalsAddress } = useWalletContext();
   const { blockHeight } = useMarketplaceContext();
+  const { connected: nostrConnected, relayCount: nostrRelayCount } = useNostrStatus();
 
-  // Initialize the Nostr sync queue on app load
+  // Initialize the Nostr sync queue and broadcast channel on app load
   useEffect(() => {
     initSyncQueue();
+    initBroadcastChannel();
   }, []);
 
   return (
@@ -53,6 +56,8 @@ function InnerLayout({ children }: { children: React.ReactNode }) {
           blockHeight={blockHeight || undefined}
           network={config.marketplace.network.toUpperCase()}
           connected={connected}
+          nostrConnected={nostrConnected}
+          nostrRelayCount={nostrRelayCount}
           className="sticky bottom-0"
         />
       </div>

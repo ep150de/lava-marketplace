@@ -15,6 +15,7 @@ import {
 import type { TimelockRecord } from "@/lib/nostr/timelock-schema";
 import { broadcastTxHex } from "@/lib/bitcoin/broadcast";
 import { updateTimelockInStorage } from "@/lib/timelock/storage";
+import { broadcastMessage } from "@/lib/nostr";
 
 export interface UnlockTimelockState {
   step:
@@ -157,6 +158,14 @@ export function useUnlockTimelock() {
         if (!nostrUpdateSucceeded) {
           console.warn("[useUnlockTimelock] All Nostr update attempts failed. Status will sync on next poll.");
         }
+
+        // Broadcast to other tabs
+        broadcastMessage({
+          type: "timelock-unlocked",
+          lockTxid: timelock.lockTxid,
+          lockVout: timelock.lockVout,
+          unlockTxid: txid,
+        });
 
         setState({ step: "complete", txid, nostrSyncFailed: !nostrUpdateSucceeded });
       } catch (err) {
