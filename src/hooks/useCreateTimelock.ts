@@ -150,7 +150,8 @@ export function useCreateTimelock() {
         };
 
         // Save to localStorage first (instant backup)
-        saveTimelock(ordinalsAddress, timelockData);
+        // Use paymentAddress for consistency with Nostr key derivation
+        saveTimelock(paymentAddress, timelockData);
 
         // Publish to Nostr (encrypted) with retry logic
         let nostrPublishSucceeded = false;

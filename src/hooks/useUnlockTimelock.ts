@@ -118,7 +118,8 @@ export function useUnlockTimelock() {
         setState({ step: "updating-nostr" });
 
         // Update localStorage immediately
-        updateTimelockInStorage(ordinalsAddress, timelock.lockTxid, timelock.lockVout, {
+        // Use paymentAddress for consistency with Nostr key derivation
+        updateTimelockInStorage(paymentAddress, timelock.lockTxid, timelock.lockVout, {
           status: "unlocked",
           unlockTxid: txid,
         });

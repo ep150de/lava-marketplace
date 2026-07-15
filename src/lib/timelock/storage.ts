@@ -117,3 +117,72 @@ export function clearTimelocks(ownerAddress: string): void {
   if (typeof window === "undefined") return;
   localStorage.removeItem(getStorageKey(ownerAddress));
 }
+
+/**
+ * Migrate timelock data from old ordinals address key to new payment address key.
+ * 
+ * This handles the case where users previously had data stored under their
+ * ordinals address, but we now standardize on payment address for consistency
+ * with Nostr key derivation.
+ * 
+ * @param paymentAddress - The current payment address (new key)
+ * @param ordinalsAddress - The current ordinals address (old key to check)
+ * @returns true if migration occurred, false otherwise
+ */
+export function migrateTimelockStorage(
+  paymentAddress: string,
+  ordinalsAddress: string
+): boolean {
+  if (typeof window === "undefined") return false;
+  if (paymentAddress === ordinalsAddress) return false; // Same address, no migration needed
+
+  try {
+    const oldKey = getStorageKey(ordinalsAddress);
+    const newKey = getStorageKey(paymentAddress);
+
+    // Check if old data exists
+    const oldData = localStorage.getItem(oldKey);
+    if (!oldData) return false;
+
+    // Load existing data from new key (if any)
+    const newData = localStorage.getItem(newKey);
+    const existingTimelocks: TimelockEncryptedContent[] = newData
+      ? JSON.parse(newData)
+      : [];
+
+    // Parse old data
+    const oldTimelocks: TimelockEncryptedContent[] = JSON.parse(oldData);
+
+    // Merge: old data takes precedence for duplicates (by lockTxid:lockVout)
+    const merged = [...existingTimelocks];
+    for (const oldTimelock of oldTimelocks) {
+      const key = `${oldTimelock.lockTxid}:${oldTimelock.lockVout}`;
+      const existingIdx = merged.findIndex(
+        (t) => `${t.lockTxid}:${t.lockVout}` === key
+      );
+      if (existingIdx >= 0) {
+        // Keep the one with the latest createdAt
+        if (oldTimelock.createdAt > merged[existingIdx].createdAt) {
+          merged[existingIdx] = oldTimelock;
+        }
+      } else {
+        merged.push(oldTimelock);
+      }
+    }
+
+    // Save merged data to new key
+    localStorage.setItem(newKey, JSON.stringify(merged));
+
+    // Remove old key
+    localStorage.removeItem(oldKey);
+
+    console.log(
+      `[TimelockStorage] Migrated ${oldTimelocks.length} timelocks from ordinals address to payment address`
+    );
+
+    return true;
+  } catch (err) {
+    console.warn("[TimelockStorage] Migration failed:", err);
+    return false;
+  }
+}

@@ -10,7 +10,7 @@ import {
   parseTimelockEvent,
   type TimelockRecord,
 } from "@/lib/nostr";
-import { loadTimelocks } from "@/lib/timelock/storage";
+import { loadTimelocks, migrateTimelockStorage } from "@/lib/timelock/storage";
 import type { TimelockEncryptedContent } from "@/lib/nostr/timelock-schema";
 import { NOSTR_LISTING_KIND, NOSTR_LABEL_NAMESPACE, NOSTR_TIMELOCK_LABEL } from "@/utils/constants";
 import { decrypt, getConversationKey } from "nostr-tools/nip44";
@@ -47,8 +47,12 @@ export function useTimelocks() {
     setError(null);
 
     try {
-      // Step 1: Load from localStorage (instant, no network)
-      const localTimelocks = loadTimelocks(ordinalsAddress);
+      // Step 0: Migrate data from old ordinals address key to payment address key
+      // This handles users who previously had data stored under ordinals address
+      migrateTimelockStorage(paymentAddress, ordinalsAddress);
+
+      // Step 1: Load from localStorage using payment address (consistent with Nostr key derivation)
+      const localTimelocks = loadTimelocks(paymentAddress);
 
       // Convert localStorage entries to TimelockRecord format (no Nostr metadata)
       const localRecords: TimelockRecord[] = localTimelocks.map((t) => ({
