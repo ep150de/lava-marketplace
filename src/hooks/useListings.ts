@@ -1,9 +1,21 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { queryListings, type ListingQueryScope, type ListingWithNostr } from "@/lib/nostr";
+import {
+  queryListings,
+  subscribeEvents,
+  parseListingEvent,
+  type ListingQueryScope,
+  type ListingWithNostr,
+} from "@/lib/nostr";
 import { verifyUtxoUnspent } from "@/lib/psbt";
-import { loadCachedListings, saveCachedListings } from "@/lib/listings/storage";
+import { loadCachedListings, saveCachedListings, upsertCachedListing } from "@/lib/listings/storage";
+import { NOSTR_LISTING_KIND, NOSTR_LABEL_NAMESPACE } from "@/utils/constants";
+
+// Subscription closer interface (matches nostr-tools SubCloser)
+interface SubCloser {
+  close: () => void;
+}
 
 interface UseListingsOptions {
   /** Skip on-chain UTXO verification (for activity feed that needs all listings including sold). Default: false */
@@ -23,6 +35,7 @@ export function useListings(scope: ListingQueryScope = "lava-lamps", options?: U
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const verifyAbortRef = useRef(0);
+  const subscriptionRef = useRef<SubCloser | null>(null);
 
   const skipVerify = options?.skipUtxoVerification ?? false;
 
@@ -99,11 +112,71 @@ export function useListings(scope: ListingQueryScope = "lava-lamps", options?: U
     fetchListings();
   }, [fetchListings]);
 
-  // Refresh every 30s
+  // WebSocket subscription for real-time updates
   useEffect(() => {
-    const interval = setInterval(fetchListings, 30000);
-    return () => clearInterval(interval);
-  }, [fetchListings]);
+    // Subscribe to new listing events
+    const sub = subscribeEvents(
+      {
+        kinds: [NOSTR_LISTING_KIND],
+        "#L": [NOSTR_LABEL_NAMESPACE],
+      },
+      (event) => {
+        try {
+          // Skip cancelled events
+          const isCancelled = event.tags.some(
+            (t) => t[0] === "status" && t[1] === "cancelled"
+          );
+          if (isCancelled || !event.content) return;
+
+          // Parse the event
+          const listing = parseListingEvent(event);
+
+          // Filter by scope
+          const listingScope = listing.marketScope === "lava-lamps" || listing.marketScope === "all-ordinals"
+            ? listing.marketScope
+            : listing.collectionSlug === "all-ordinals" ? "all-ordinals" : "lava-lamps";
+
+          if (scope !== "all" && listingScope !== scope) return;
+
+          const listingWithNostr: ListingWithNostr = {
+            ...listing,
+            nostrEventId: event.id,
+            nostrPubkey: event.pubkey,
+          };
+
+          // Add to listings state (deduplicate by inscription ID)
+          setListings((prev) => {
+            const existing = prev.find((l) => l.inscriptionId === listingWithNostr.inscriptionId);
+            if (existing && existing.listedAt >= listingWithNostr.listedAt) {
+              return prev; // Keep existing if newer
+            }
+            const filtered = prev.filter((l) => l.inscriptionId !== listingWithNostr.inscriptionId);
+            return [...filtered, listingWithNostr];
+          });
+
+          // Update cache
+          upsertCachedListing(listingWithNostr);
+
+          console.log(`[Nostr] New listing received: ${listingWithNostr.inscriptionId}`);
+        } catch (err) {
+          console.warn("[Nostr] Failed to parse listing event:", err);
+        }
+      },
+      () => {
+        console.log("[Nostr] Listings subscription EOSE (initial sync complete)");
+      }
+    );
+
+    subscriptionRef.current = sub;
+
+    // Cleanup subscription on unmount
+    return () => {
+      if (subscriptionRef.current) {
+        subscriptionRef.current.close();
+        subscriptionRef.current = null;
+      }
+    };
+  }, [scope]);
 
   /**
    * Verify a listing's UTXO is still unspent

@@ -1,15 +1,25 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useWallet } from "./useWallet";
 import {
   deriveNostrKeypair,
   getNostrKeyDerivationMessage,
   queryTimelocks,
+  subscribeEvents,
+  parseTimelockEvent,
   type TimelockRecord,
 } from "@/lib/nostr";
 import { loadTimelocks } from "@/lib/timelock/storage";
 import type { TimelockEncryptedContent } from "@/lib/nostr/timelock-schema";
+import { NOSTR_LISTING_KIND, NOSTR_LABEL_NAMESPACE, NOSTR_TIMELOCK_LABEL } from "@/utils/constants";
+import { decrypt, getConversationKey } from "nostr-tools/nip44";
+import { getPublicKey } from "nostr-tools";
+
+// Subscription closer interface (matches nostr-tools SubCloser)
+interface SubCloser {
+  close: () => void;
+}
 
 /**
  * Hook for fetching and merging timelocks from Nostr relays + localStorage.
@@ -23,6 +33,8 @@ export function useTimelocks() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
+  const subscriptionRef = useRef<SubCloser | null>(null);
+  const nostrKeyRef = useRef<Uint8Array | null>(null);
 
   const fetchTimelocks = useCallback(async () => {
     if (!adapter || !ordinalsAddress || !paymentAddress) {
@@ -54,7 +66,10 @@ export function useTimelocks() {
           address: paymentAddress,
           message: nostrMessage,
         });
-        const { privateKey: nostrPrivateKey } = deriveNostrKeypair(nostrSig);
+        const { privateKey: nostrPrivateKey, publicKey: nostrPubkey } = deriveNostrKeypair(nostrSig);
+
+        // Store the key for subscription use
+        nostrKeyRef.current = nostrPrivateKey;
 
         const nostrTimelocks = await queryTimelocks(nostrPrivateKey);
 
@@ -62,6 +77,61 @@ export function useTimelocks() {
         const merged = mergeTimelocks(nostrTimelocks, localRecords);
         setTimelocks(merged);
         setLastSynced(new Date());
+
+        // Step 3: Set up WebSocket subscription for real-time updates
+        // Close existing subscription if any
+        if (subscriptionRef.current) {
+          subscriptionRef.current.close();
+        }
+
+        const conversationKey = getConversationKey(nostrPrivateKey, nostrPubkey);
+
+        const sub = subscribeEvents(
+          {
+            kinds: [NOSTR_LISTING_KIND],
+            authors: [nostrPubkey],
+            "#L": [NOSTR_LABEL_NAMESPACE],
+            "#l": [NOSTR_TIMELOCK_LABEL],
+          },
+          (event) => {
+            try {
+              // Only process timelock events (check d-tag pattern)
+              const dTag = event.tags.find((t) => t[0] === "d")?.[1];
+              if (!dTag || !dTag.includes(":timelock:")) return;
+
+              // Decrypt the content
+              const decryptedContent = decrypt(event.content, conversationKey);
+              const record = parseTimelockEvent(decryptedContent, event);
+
+              if (record) {
+                // Add to timelocks state (deduplicate by lockTxid:lockVout)
+                setTimelocks((prev) => {
+                  const key = `${record.lockTxid}:${record.lockVout}`;
+                  const existing = prev.find(
+                    (t) => `${t.lockTxid}:${t.lockVout}` === key
+                  );
+                  if (existing && existing.createdAt >= record.createdAt) {
+                    return prev; // Keep existing if newer
+                  }
+                  const filtered = prev.filter(
+                    (t) => `${t.lockTxid}:${t.lockVout}` !== key
+                  );
+                  return [record, ...filtered].sort((a, b) => b.createdAt - a.createdAt);
+                });
+
+                console.log(`[Nostr] New timelock received: ${record.lockTxid}:${record.lockVout}`);
+              }
+            } catch (err) {
+              console.warn("[Nostr] Failed to process timelock event:", err);
+            }
+          },
+          () => {
+            console.log("[Nostr] Timelocks subscription EOSE (initial sync complete)");
+            setLastSynced(new Date());
+          }
+        );
+
+        subscriptionRef.current = sub;
       } catch (nostrErr) {
         console.warn("[useTimelocks] Nostr fetch failed, using localStorage only:", nostrErr);
         // Keep localStorage data if Nostr fails
@@ -88,16 +158,15 @@ export function useTimelocks() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ordinalsAddress, adapter]);
 
-  // Poll Nostr every 30 seconds to pick up changes from other devices
+  // Cleanup subscription on unmount
   useEffect(() => {
-    if (!ordinalsAddress || !adapter) return;
-
-    const interval = setInterval(() => {
-      fetchTimelocks();
-    }, 30000);
-
-    return () => clearInterval(interval);
-  }, [ordinalsAddress, adapter, fetchTimelocks]);
+    return () => {
+      if (subscriptionRef.current) {
+        subscriptionRef.current.close();
+        subscriptionRef.current = null;
+      }
+    };
+  }, []);
 
   return {
     timelocks,

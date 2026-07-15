@@ -5,7 +5,9 @@ export {
   connectToRelays,
   publishEvent,
   queryEvents,
+  subscribeEvents,
   closeAllRelays,
+  type NostrFilter,
 } from "./client";
 export { publishListing } from "./publish-listing";
 export {
@@ -31,3 +33,10 @@ export {
 } from "./timelock-schema";
 export { publishTimelock, updateTimelockStatus } from "./publish-timelock";
 export { queryTimelocks } from "./query-timelocks";
+export {
+  queueFailedPublish,
+  processQueue,
+  getQueueStatus,
+  clearQueue,
+  initSyncQueue,
+} from "./sync-queue";

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { WalletProvider } from "@/context/WalletContext";
 import { MarketplaceProvider } from "@/context/MarketplaceContext";
 import { CRTScreen, StatusBar } from "@/components/crt";
@@ -8,12 +8,18 @@ import { Header, Nav, Footer } from "@/components/layout";
 import { ConnectButton, WalletModal } from "@/components/wallet";
 import { useWalletContext } from "@/context/WalletContext";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
+import { initSyncQueue } from "@/lib/nostr";
 import config from "../../marketplace.config";
 
 function InnerLayout({ children }: { children: React.ReactNode }) {
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const { connected, type, ordinalsAddress } = useWalletContext();
   const { blockHeight } = useMarketplaceContext();
+
+  // Initialize the Nostr sync queue on app load
+  useEffect(() => {
+    initSyncQueue();
+  }, []);
 
   return (
     <CRTScreen>

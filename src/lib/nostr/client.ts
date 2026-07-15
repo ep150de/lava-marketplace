@@ -4,9 +4,21 @@ import {
   getPublicKey,
   type EventTemplate,
   type Event as NostrEvent,
+  type Filter,
 } from "nostr-tools";
 import { sha256 } from "@noble/hashes/sha256";
 import config from "../../../marketplace.config";
+
+// Subscription closer interface (matches nostr-tools internal type)
+export interface SubCloser {
+  close: () => void;
+}
+
+/**
+ * Filter type for Nostr queries and subscriptions
+ * Uses nostr-tools Filter type for compatibility with subscribeMany
+ */
+export type NostrFilter = Filter;
 
 /**
  * Nostr Client
@@ -114,18 +126,7 @@ export async function publishEvent(
  * Query events from relays with a filter
  */
 export async function queryEvents(
-  filter: {
-    kinds?: number[];
-    authors?: string[];
-    "#d"?: string[];
-    "#L"?: string[];
-    "#l"?: string[];
-    "#collection"?: string[];
-    "#inscription"?: string[];
-    since?: number;
-    until?: number;
-    limit?: number;
-  }
+  filter: NostrFilter
 ): Promise<NostrEvent[]> {
   const p = getPool();
   const relays = getRelayUrls();
@@ -156,6 +157,49 @@ export async function queryEvents(
     console.error("Failed to query Nostr relays:", err);
     return [];
   }
+}
+
+/**
+ * Subscribe to events from relays via WebSocket (real-time push).
+ *
+ * Unlike queryEvents (which polls), this maintains a persistent WebSocket
+ * connection and receives events as they are published to relays.
+ *
+ * @param filter - Nostr filter for events to subscribe to
+ * @param onEvent - Callback for each new event received
+ * @param onEose - Callback when "end of stored events" is reached (initial sync complete)
+ * @returns Subscription closer object with close() method to unsubscribe
+ */
+export function subscribeEvents(
+  filter: NostrFilter,
+  onEvent: (event: NostrEvent) => void,
+  onEose?: () => void
+): SubCloser {
+  const p = getPool();
+  const relays = getRelayUrls();
+
+  const seen = new Set<string>();
+
+  const sub = p.subscribeMany(
+    relays,
+    filter,
+    {
+      onevent: (event) => {
+        // Deduplicate events across relays
+        if (!seen.has(event.id)) {
+          seen.add(event.id);
+          onEvent(event);
+        }
+      },
+      oneose: () => {
+        console.log(`[Nostr] Subscription EOSE for filter:`, filter);
+        onEose?.();
+      },
+    }
+  );
+
+  console.log(`[Nostr] Subscribed to ${relays.length} relays`);
+  return sub;
 }
 
 /**
