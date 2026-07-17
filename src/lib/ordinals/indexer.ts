@@ -288,6 +288,45 @@ class OrdinalsIndexer {
   }
 
   /**
+   * Get spending information for a UTXO (if spent)
+   * Returns the spending transaction ID, block time, and confirmation status
+   */
+  async getUtxoSpendInfo(
+    txid: string,
+    vout: number
+  ): Promise<{
+    spent: boolean;
+    spendingTxid?: string;
+    spendingVin?: number;
+    blockHeight?: number;
+    blockTime?: number;
+    confirmed?: boolean;
+  } | null> {
+    try {
+      const res = await fetch(
+        `https://mempool.space/api/tx/${txid}/outspend/${vout}`
+      );
+      if (!res.ok) return null;
+      const data = await res.json();
+
+      if (!data.spent) {
+        return { spent: false };
+      }
+
+      return {
+        spent: true,
+        spendingTxid: data.txid,
+        spendingVin: data.vin,
+        blockHeight: data.status?.block_height,
+        blockTime: data.status?.block_time,
+        confirmed: data.status?.confirmed ?? false,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Get the raw transaction hex
    */
   async getRawTransaction(txid: string): Promise<string> {
@@ -301,9 +340,10 @@ class OrdinalsIndexer {
    */
   async getTransaction(txid: string): Promise<{
     txid: string;
-    status: { confirmed: boolean; block_height?: number };
+    status: { confirmed: boolean; block_height?: number; block_time?: number };
     vin: Array<{ txid: string; vout: number; prevout: { value: number; scriptpubkey: string } }>;
     vout: Array<{ value: number; scriptpubkey: string; scriptpubkey_address: string }>;
+    fee?: number;
   }> {
     const res = await fetch(`https://mempool.space/api/tx/${txid}`);
     if (!res.ok) throw new Error(`Failed to fetch tx ${txid}`);

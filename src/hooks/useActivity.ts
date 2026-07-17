@@ -2,16 +2,25 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useListings } from "./useListings";
-import { verifyUtxoUnspent } from "@/lib/psbt";
+import indexer from "@/lib/ordinals/indexer";
 import type { ListingWithNostr } from "@/lib/nostr";
 
 export type ActivityEventType = "LIST" | "SOLD";
 
+export interface SaleDetails {
+  buyerAddress?: string;
+  txid: string;
+  fee?: number;
+  blockHeight?: number;
+}
+
 export interface ActivityEvent {
   type: ActivityEventType;
   listing: ListingWithNostr;
-  /** Unix timestamp (seconds) — listedAt for LIST events, same for SOLD (best we have) */
+  /** Unix timestamp (seconds) — listedAt for LIST events, blockTime for SOLD events */
   timestamp: number;
+  /** Sale details (only for SOLD events) */
+  saleDetails?: SaleDetails;
 }
 
 /**
@@ -20,9 +29,11 @@ export interface ActivityEvent {
  * Fetches ALL listings (including spent ones) via useListings with skipUtxoVerification,
  * then batch-checks each listing's UTXO to annotate as LIST (active) or SOLD (spent).
  *
- * This produces two event types per sold inscription:
- *   - LIST event (at the original listedAt time)
- *   - SOLD event (same timestamp — we don't have the exact sale time without parsing the spending tx)
+ * For SOLD events, fetches the spending transaction to get:
+ * - Actual sale timestamp (block time)
+ * - Buyer address (from transaction outputs)
+ * - Transaction fee
+ * - Block height
  */
 export function useActivity() {
   const { listings: allListings, loading, error, refreshListings } = useListings(
@@ -57,8 +68,8 @@ export function useActivity() {
         listings.map(async (listing) => {
           const [txid, voutStr] = listing.utxo.split(":");
           const vout = parseInt(voutStr, 10);
-          const unspent = await verifyUtxoUnspent(txid, vout);
-          return { listing, unspent };
+          const spendInfo = await indexer.getUtxoSpendInfo(txid, vout);
+          return { listing, spendInfo };
         })
       );
 
@@ -68,7 +79,7 @@ export function useActivity() {
 
       for (const result of results) {
         if (result.status !== "fulfilled") continue;
-        const { listing, unspent } = result.value;
+        const { listing, spendInfo } = result.value;
 
         // Always add the LIST event
         annotatedEvents.push({
@@ -77,13 +88,40 @@ export function useActivity() {
           timestamp: listing.listedAt,
         });
 
-        // If the UTXO is spent, also add a SOLD event
-        if (!unspent) {
+        // If the UTXO is spent, also add a SOLD event with details
+        if (spendInfo?.spent && spendInfo.spendingTxid) {
+          let saleDetails: SaleDetails | undefined;
+
+          // Fetch spending transaction details for buyer address and fee
+          try {
+            const spendingTx = await indexer.getTransaction(spendInfo.spendingTxid);
+            
+            // Find buyer address - typically the first output that's not the seller
+            // In a marketplace sale, the inscription goes to buyer, payment goes to seller
+            const buyerAddress = spendingTx.vout.find(
+              (out) => out.scriptpubkey_address && out.scriptpubkey_address !== listing.sellerAddress
+            )?.scriptpubkey_address;
+
+            saleDetails = {
+              txid: spendInfo.spendingTxid,
+              buyerAddress,
+              fee: spendingTx.fee,
+              blockHeight: spendInfo.blockHeight,
+            };
+          } catch (err) {
+            console.warn(`Failed to fetch spending tx ${spendInfo.spendingTxid}:`, err);
+            saleDetails = {
+              txid: spendInfo.spendingTxid,
+              blockHeight: spendInfo.blockHeight,
+            };
+          }
+
           annotatedEvents.push({
             type: "SOLD",
             listing,
-            // Use listedAt as a rough timestamp — the sale happened after this
-            timestamp: listing.listedAt,
+            // Use block time if available, otherwise fall back to listedAt
+            timestamp: spendInfo.blockTime ?? listing.listedAt,
+            saleDetails,
           });
         }
       }

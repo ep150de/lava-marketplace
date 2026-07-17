@@ -3,7 +3,7 @@
 import React from "react";
 import { Loader } from "@/components/crt";
 import { useActivity } from "@/hooks/useActivity";
-import { formatBtc, truncateAddress, truncateInscriptionId, formatTimeAgo } from "@/utils/format";
+import { formatBtc, formatSats, truncateAddress, truncateInscriptionId, formatTimeAgo } from "@/utils/format";
 import { useRouter } from "next/navigation";
 
 export default function ActivityPage() {
@@ -59,7 +59,7 @@ export default function ActivityPage() {
             <div className="col-span-1">TYPE</div>
             <div className="col-span-3">INSCRIPTION</div>
             <div className="col-span-2">PRICE</div>
-            <div className="col-span-3">SELLER</div>
+            <div className="col-span-3">SELLER / BUYER</div>
             <div className="col-span-2">TIME</div>
             <div className="col-span-1"></div>
           </div>
@@ -90,10 +90,26 @@ export default function ActivityPage() {
                 {formatBtc(event.listing.priceSats)} BTC
               </div>
               <div className="col-span-3 text-crt-dim truncate">
-                {truncateAddress(event.listing.sellerAddress, 6)}
+                {event.type === "SOLD" && event.saleDetails?.buyerAddress ? (
+                  <>
+                    <div className="text-crt-dim truncate">
+                      {truncateAddress(event.listing.sellerAddress, 6)}
+                    </div>
+                    <div className="text-green-400/70 truncate text-[10px]">
+                      → {truncateAddress(event.saleDetails.buyerAddress, 6)}
+                    </div>
+                  </>
+                ) : (
+                  truncateAddress(event.listing.sellerAddress, 6)
+                )}
               </div>
               <div className="col-span-2 text-crt-dim">
-                {formatTimeAgo(event.listing.listedAt)}
+                {formatTimeAgo(event.timestamp)}
+                {event.type === "SOLD" && event.saleDetails?.blockHeight && (
+                  <div className="text-[10px] text-crt-dim/60">
+                    Block #{event.saleDetails.blockHeight.toLocaleString()}
+                  </div>
+                )}
               </div>
               <div className="col-span-1 text-right">
                 <span className="text-crt-dim hover:text-crt text-[10px]">
