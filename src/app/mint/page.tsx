@@ -28,6 +28,7 @@ import {
   MINT_END_BLOCK,
   MINT_POSTAGE_SATS,
   MINT_PRICE_SATS,
+  MINT_RECOVERY_UI_ENABLED,
   WALL_DELEGATE_INSCRIPTION_ID,
 } from "@/lib/mint/config";
 import { formatSats, truncateInscriptionId } from "@/utils/format";
@@ -766,7 +767,7 @@ export default function MintPage() {
         </Panel>
       )}
 
-      {legacyPending && step === "idle" && (
+      {MINT_RECOVERY_UI_ENABLED && legacyPending && step === "idle" && (
         <Panel title="LEGACY PENDING MINT" tone="warning">
           <div className="text-crt-dim mb-2 space-y-1">
             <div>COMMIT: {legacyPending.commitTxid}</div>
@@ -788,7 +789,7 @@ export default function MintPage() {
         </Panel>
       )}
 
-      {step === "idle" && (
+      {MINT_RECOVERY_UI_ENABLED && step === "idle" && (
         <Panel title="COMMIT RECOVERY (MANUAL)">
           <div className="text-crt-dim text-[10px] mb-2 leading-relaxed">
             USE THIS IF A FAILED MINT LEFT A COMMIT OUTPUT UNSPENT AND YOU NO LONGER HAVE THE PENDING RECORD.

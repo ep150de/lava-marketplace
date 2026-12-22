@@ -16,3 +16,9 @@ export const MINT_COLLECTION_NAME = "Wall of Entropy";
 export const MINT_POSTAGE_SATS = 546;
 export const MINT_PRICE_SATS = 10_000;
 export const MINT_END_BLOCK = 1_000_000;
+
+/**
+ * Recovery panels are hidden for now (they made the site feel broken).
+ * Recovery data stays in localStorage; nothing is deleted.
+ */
+export const MINT_RECOVERY_UI_ENABLED = false;
