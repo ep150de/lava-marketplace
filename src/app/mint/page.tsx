@@ -22,6 +22,7 @@ import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { getInscriptionPreviewUrl, isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
 import { createMintPsbts, finalizeMintReveal, buildCommitRecoveryPsbt, buildCommitRecoveryFromEnvelope, finalizeCommitRecovery, findParentForCommit, type MintParent } from "@/lib/inscribe";
 import { broadcastTxHex } from "@/lib/bitcoin/broadcast";
+import { finalizePsbt } from "@/lib/psbt/finalize";
 import {
   MINT_COLLECTION_NAME,
   MINT_END_BLOCK,
@@ -383,13 +384,42 @@ export default function MintPage() {
         autoFinalize: true,
       });
 
-      setStep("broadcasting-commit");
-      const commit = await adapter.broadcast(signedCommit.signedPsbt);
-      setCommitTxid(commit);
+      // Finalize locally to learn the REAL commit txid before broadcasting.
+      const finalizedCommit = finalizePsbt(signedCommit.signedPsbt);
+
+      // Build and sign the reveal BEFORE broadcasting anything: a wallet that
+      // cannot sign the reveal then leaves no stranded commit.
+      const rebuilt = await createMintPsbts({
+        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+        parent,
+        metadata: { collection: MINT_COLLECTION_NAME },
+        ordinalsAddress,
+        ordinalsPublicKey,
+        paymentAddress,
+        paymentPublicKey,
+        artistAddress: config.marketplace.feeAddress,
+        postageSats: MINT_POSTAGE_SATS,
+        artistFeeSats: MINT_PRICE_SATS,
+        feeRateSatVb: feeRate,
+        commitTxidOverride: finalizedCommit.txid,
+      });
+      setFeeInfo({ commit: result.commitMinerFeeSats, reveal: rebuilt.revealMinerFeeSats });
+
+      let signedReveal = rebuilt.revealPsbtBase64;
+      if (rebuilt.revealSignInputs.length > 0) {
+        setStep("signing-reveal");
+        const signed = await adapter.signPsbt({
+          psbt: signedReveal,
+          signInputs: rebuilt.revealSignInputs,
+          broadcast: false,
+          autoFinalize: false,
+        });
+        signedReveal = signed.signedPsbt;
+      }
 
       const pendingMint: PendingMint = {
         version: 2,
-        commitTxid: commit,
+        commitTxid: finalizedCommit.txid,
         commitValueSats: result.commitValueSats,
         metadata: { collection: MINT_COLLECTION_NAME },
         parent,
@@ -404,9 +434,19 @@ export default function MintPage() {
       };
       savePending(pendingMint);
 
+      setStep("broadcasting-commit");
+      await broadcastTxHex(finalizedCommit.txHex);
+      setCommitTxid(finalizedCommit.txid);
+
       setStep("awaiting-commit");
-      if (!fastReveal) await waitForConfirmation(commit, setWaitTick);
-      await broadcastReveal(pendingMint);
+      if (!fastReveal) await waitForConfirmation(finalizedCommit.txid, setWaitTick);
+
+      setStep("broadcasting-reveal");
+      const reveal = await broadcastTxHex(finalizeMintReveal(signedReveal));
+      setRevealTxid(reveal);
+      savePending(null);
+      setStep("complete");
+      toast("Wall of Entropy minted", "success");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Mint failed";
       setError(message);
@@ -623,12 +663,13 @@ export default function MintPage() {
       </Panel>
 
       {!walletCanSignTapscript && (
-        <Panel tone="danger">
-          <div className="text-crt-error space-y-1">
-            <div>XVERSE CANNOT SIGN THIS MINT.</div>
+        <Panel tone="warning">
+          <div className="space-y-1">
+            <div className="text-crt">XVERSE TAPSCRIPT SIGNING IS UNVERIFIED.</div>
             <div className="text-crt-dim text-[10px]">
-              THE REVEAL NEEDS A TAPSCRIPT SCRIPT-PATH SIGNATURE. CONNECT UNISAT, OR USE A WALLET THAT
-              SUPPORTS SIGNING CUSTOM TAPSCRIPT LEAVES. YOUR COMMIT OUTPUT IS SAFE AND RECOVERABLE.
+              THE REVEAL NEEDS A TAPSCRIPT SCRIPT-PATH SIGNATURE. NOTHING IS BROADCAST UNTIL BOTH THE
+              COMMIT AND THE REVEAL ARE SIGNED, SO A FAILURE LEAVES NO STRANDED COMMIT. IF IT FAILS,
+              TRY UNISAT.
             </div>
           </div>
         </Panel>
@@ -980,7 +1021,7 @@ export default function MintPage() {
         <Button
           variant="primary"
           onClick={handleMint}
-          disabled={!configured || !walletCanSignTapscript || mintClosed || busy || Boolean(feeRateError) || feeRate <= 0 || (parentEnabled && !selectedParent)}
+          disabled={!configured || mintClosed || busy || Boolean(feeRateError) || feeRate <= 0 || (parentEnabled && !selectedParent)}
         >
           {busy ? STEP_LABELS[step] : "MINT WALL OF ENTROPY"}
         </Button>
