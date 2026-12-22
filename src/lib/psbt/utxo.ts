@@ -30,17 +30,25 @@ export async function getClassifiedUtxos(
   // Fetch all UTXOs
   const utxos = await indexer.getAddressUtxos(address);
 
-  // Fetch inscription UTXOs to identify which contain inscriptions
+  // Fetch inscription UTXOs to identify which contain inscriptions.
+  // If this fails we must ABORT: treating inscription UTXOs as cardinal
+  // could spend them as miner fees.
   let inscriptionOutputs: Set<string>;
   try {
-    const inscriptionUtxos = await indexer.getInscriptionUtxos(address, 0, 500);
-    inscriptionOutputs = new Set(
-      inscriptionUtxos.list.map((u) => `${u.txid}:${u.vout}`)
-    );
-  } catch {
-    // If we can't fetch inscription UTXOs, treat all as potentially ordinal
-    // This is safer — better to over-classify than under-classify
     inscriptionOutputs = new Set();
+    let cursor = 0;
+    const size = 100;
+    for (;;) {
+      const page = await indexer.getInscriptionUtxos(address, cursor, size);
+      for (const u of page.list) inscriptionOutputs.add(`${u.txid}:${u.vout}`);
+      if (page.list.length === 0 || cursor + size >= page.total) break;
+      cursor += size;
+    }
+  } catch (err) {
+    throw new Error(
+      "Could not classify UTXOs because the inscription index is unavailable. Aborting to avoid spending an inscription: " +
+        (err instanceof Error ? err.message : "unknown error")
+    );
   }
 
   const classified = utxos.map((utxo) => {

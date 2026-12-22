@@ -56,6 +56,12 @@ export interface CreateMintParams {
   postageSats: number;
   artistFeeSats: number;
   feeRateSatVb: number;
+  /**
+   * Actual commit txid (from the wallet broadcast). Wallets may alter
+   * sequence/locktime while signing, so the unsigned-PSBT txid can differ.
+   * Always pass this after the commit is broadcast.
+   */
+  commitTxidOverride?: string;
 }
 
 export interface MintSignInput {
@@ -195,7 +201,7 @@ export async function createMintPsbts(params: CreateMintParams): Promise<CreateM
     commitPsbt.addOutput({ address: params.paymentAddress, value: BigInt(commitChange) });
   }
 
-  const commitTxid = psbtUnsignedTxid(commitPsbt);
+  const commitTxid = params.commitTxidOverride ?? psbtUnsignedTxid(commitPsbt);
 
   // --- Reveal PSBT
   const revealPsbt = new bitcoin.Psbt({ network });

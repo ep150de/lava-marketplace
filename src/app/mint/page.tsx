@@ -20,7 +20,7 @@ import { useListings } from "@/hooks/useListings";
 import { useFeeRate } from "@/hooks/useFeeRate";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { getInscriptionPreviewUrl, isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
-import { createMintPsbts, finalizeMintReveal } from "@/lib/inscribe";
+import { createMintPsbts, finalizeMintReveal, type MintParent } from "@/lib/inscribe";
 import { broadcastTxHex } from "@/lib/bitcoin/broadcast";
 import {
   MINT_COLLECTION_NAME,
@@ -35,9 +35,19 @@ import config from "../../../marketplace.config";
 const RESUME_KEY = "wall-of-entropy-pending-mint";
 
 interface PendingMint {
+  version: 2;
   commitTxid: string;
-  revealPsbtBase64: string;
-  parentUsed: boolean;
+  commitValueSats: number;
+  metadata: unknown;
+  parent?: MintParent;
+  ordinalsAddress: string;
+  ordinalsPublicKey: string;
+  paymentAddress: string;
+  paymentPublicKey: string;
+  artistAddress: string;
+  postageSats: number;
+  artistFeeSats: number;
+  feeRateSatVb: number;
 }
 
 type Step =
@@ -123,7 +133,14 @@ export default function MintPage() {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(RESUME_KEY);
-      if (raw) setPending(JSON.parse(raw) as PendingMint);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as PendingMint;
+      if (parsed.version !== 2) {
+        // Old format (pre-reveal-rebuild): discard rather than risk a bad reveal.
+        localStorage.removeItem(RESUME_KEY);
+        return;
+      }
+      setPending(parsed);
     } catch {
       // ignore
     }
@@ -206,15 +223,60 @@ export default function MintPage() {
   }, [connected, step, pending, parentEnabled, selectedParent]);
 
   const broadcastReveal = useCallback(
-    async (revealPsbt: string, parentUsed: boolean, commit: string) => {
+    async (params: PendingMint) => {
       if (!adapter) throw new Error("Wallet adapter unavailable");
 
-      let signedReveal = revealPsbt;
-      if (parentUsed) {
+      // Rebuild the reveal from the ACTUAL broadcast commit txid. Wallets may
+      // change sequence/locktime while signing, so the unsigned-PSBT txid can
+      // differ from what actually landed on-chain.
+      const rebuilt = await createMintPsbts({
+        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+        parent: params.parent,
+        metadata: params.metadata,
+        ordinalsAddress: params.ordinalsAddress,
+        ordinalsPublicKey: params.ordinalsPublicKey,
+        paymentAddress: params.paymentAddress,
+        paymentPublicKey: params.paymentPublicKey,
+        artistAddress: params.artistAddress,
+        postageSats: params.postageSats,
+        artistFeeSats: params.artistFeeSats,
+        feeRateSatVb: params.feeRateSatVb,
+        commitTxidOverride: params.commitTxid,
+      });
+
+      // Verify the real commit output before spending it.
+      const commitRes = await fetch(`https://mempool.space/api/tx/${params.commitTxid}`, { cache: "no-store" });
+      if (!commitRes.ok) throw new Error("Commit transaction not found on mempool.space");
+      const commitTx = await commitRes.json();
+      const commitOut = commitTx.vout?.[0];
+      if (
+        !commitOut ||
+        commitOut.value !== params.commitValueSats ||
+        commitOut.scriptpubkey_address !== rebuilt.commitAddress
+      ) {
+        throw new Error(
+          "Commit output does not match the expected vault commitment. Reveal aborted for safety."
+        );
+      }
+
+      // The parent must still be unspent.
+      if (params.parent) {
+        const spendRes = await fetch(
+          `https://mempool.space/api/tx/${params.parent.txid}/outspend/${params.parent.vout}`,
+          { cache: "no-store" }
+        );
+        if (spendRes.ok) {
+          const spend = await spendRes.json();
+          if (spend.spent) throw new Error("Parent inscription was moved. Cannot use it as a parent.");
+        }
+      }
+
+      let signedReveal = rebuilt.revealPsbtBase64;
+      if (params.parent) {
         setStep("signing-reveal");
         const signed = await adapter.signPsbt({
-          psbt: revealPsbt,
-          signInputs: [{ address: ordinalsAddress!, index: 1, useTweakedSigner: true }],
+          psbt: signedReveal,
+          signInputs: rebuilt.revealSignInputs,
           broadcast: false,
           autoFinalize: false,
         });
@@ -225,12 +287,12 @@ export default function MintPage() {
       const rawTx = finalizeMintReveal(signedReveal);
       const txid = await broadcastTxHex(rawTx);
       setRevealTxid(txid);
-      setCommitTxid(commit);
+      setCommitTxid(params.commitTxid);
       savePending(null);
       setStep("complete");
       toast("Wall of Entropy minted", "success");
     },
-    [adapter, ordinalsAddress, savePending]
+    [adapter, savePending]
   );
 
   const handleMint = useCallback(async () => {
@@ -287,15 +349,26 @@ export default function MintPage() {
       const commit = await adapter.broadcast(signedCommit.signedPsbt);
       setCommitTxid(commit);
 
-      savePending({
+      const pendingMint: PendingMint = {
+        version: 2,
         commitTxid: commit,
-        revealPsbtBase64: result.revealPsbtBase64,
-        parentUsed: Boolean(parent),
-      });
+        commitValueSats: result.commitValueSats,
+        metadata: { collection: MINT_COLLECTION_NAME },
+        parent,
+        ordinalsAddress,
+        ordinalsPublicKey,
+        paymentAddress,
+        paymentPublicKey,
+        artistAddress: config.marketplace.feeAddress,
+        postageSats: MINT_POSTAGE_SATS,
+        artistFeeSats: MINT_PRICE_SATS,
+        feeRateSatVb: feeRate,
+      };
+      savePending(pendingMint);
 
       setStep("awaiting-commit");
       await waitForConfirmation(commit, setWaitTick);
-      await broadcastReveal(result.revealPsbtBase64, Boolean(parent), commit);
+      await broadcastReveal(pendingMint);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Mint failed";
       setError(message);
@@ -309,19 +382,23 @@ export default function MintPage() {
 
   const handleResume = useCallback(async () => {
     if (!pending) return;
+    if (!ordinalsAddress || ordinalsAddress !== pending.ordinalsAddress) {
+      setError("Connect the same wallet that created this mint.");
+      return;
+    }
     setError(null);
     try {
       setCommitTxid(pending.commitTxid);
       setStep("awaiting-commit");
       await waitForConfirmation(pending.commitTxid, setWaitTick);
-      await broadcastReveal(pending.revealPsbtBase64, pending.parentUsed, pending.commitTxid);
+      await broadcastReveal(pending);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Resume failed";
       setError(message);
       setStep("error");
       toast(message, "error");
     }
-  }, [pending, broadcastReveal]);
+  }, [pending, broadcastReveal, ordinalsAddress]);
 
   const busy = step !== "idle" && step !== "complete" && step !== "error";
   const blocksRemaining = blockHeight !== null ? Math.max(0, MINT_END_BLOCK - blockHeight) : null;
