@@ -1084,6 +1084,16 @@ export default function MintPage() {
           </div>
         </div>
 
+        {/* Commit address explainer */}
+        <div className="border border-crt-border/40 p-2 mb-3 text-[10px] leading-relaxed">
+          <div className="text-crt-bright mb-1">ABOUT THE COMMIT ADDRESS</div>
+          <div className="text-crt-dim">
+            THE COMMIT IS A TEMPORARY TAPROOT OUTPUT DERIVED FROM <span className="text-crt">YOUR ORDINALS KEY</span>{" "}
+            PLUS THE INSCRIPTION SCRIPT. IT IS NOT A CHANGE ADDRESS AND ONLY YOUR KEY CAN SPEND IT.
+            THE FINISHED INSCRIPTION IS SENT TO YOUR ORDINALS ADDRESS, AND A PARENT IS RETURNED THERE TOO.
+          </div>
+        </div>
+
         {/* What happens */}
         <div className="border border-crt-border/40 p-2 mb-3 space-y-1 text-[10px]">
           <div className="text-crt-dim mb-1">WHAT HAPPENS WHEN YOU MINT</div>
