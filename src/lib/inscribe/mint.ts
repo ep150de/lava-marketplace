@@ -58,6 +58,13 @@ export interface CreateMintParams {
   artistFeeSats: number;
   feeRateSatVb: number;
   /**
+   * Require the owner's signature in the commit leaf (default true).
+   * Set false for Xverse compatibility: Xverse cannot script-path sign with
+   * the untweaked key, so the leaf must be a bare envelope. The commit output
+   * is then a bearer output during the reveal window - reveal immediately.
+   */
+  requireCommitSignature?: boolean;
+  /**
    * Actual commit txid (from the wallet broadcast). Wallets may alter
    * sequence/locktime while signing, so the unsigned-PSBT txid can differ.
    * Always pass this after the commit is broadcast.
@@ -135,12 +142,15 @@ export async function createMintPsbts(params: CreateMintParams): Promise<CreateM
   // The signature check stops anyone who sees the script in the mempool from
   // sweeping the commit with a higher-fee double spend.
   const internalPubkey = toXOnly(params.ordinalsPublicKey);
-  const commitScript = Buffer.concat([
-    Buffer.from([0x20]), // push 32-byte x-only pubkey
-    internalPubkey,
-    Buffer.from([0xac]), // OP_CHECKSIG
-    envelope,
-  ]);
+  const requireCommitSignature = params.requireCommitSignature !== false;
+  const commitScript = requireCommitSignature
+    ? Buffer.concat([
+        Buffer.from([0x20]), // push 32-byte x-only pubkey
+        internalPubkey,
+        Buffer.from([0xac]), // OP_CHECKSIG
+        envelope,
+      ])
+    : envelope;
   const scriptTree = { output: commitScript };
   const redeem = { output: commitScript, redeemVersion: LEAF_VERSION_TAPSCRIPT };
   const commitPayment = bitcoin.payments.p2tr({
@@ -234,12 +244,15 @@ export async function createMintPsbts(params: CreateMintParams): Promise<CreateM
     tapInternalKey: internalPubkey,
   });
 
-  // The commit input needs a script-path signature (untweaked key).
-  revealSignInputs.push({
-    address: params.ordinalsAddress,
-    index: 0,
-    useTweakedSigner: false,
-  });
+  // The commit input needs a script-path signature (untweaked key) unless
+  // the leaf is a bare envelope (Xverse compatibility mode).
+  if (requireCommitSignature) {
+    revealSignInputs.push({
+      address: params.ordinalsAddress,
+      index: 0,
+      useTweakedSigner: false,
+    });
+  }
 
   // Optional parent input
   let parentOutputIndex: number | null = null;
@@ -363,9 +376,19 @@ export function finalizeMintReveal(psbtBase64: string): string {
     if (!leaf) throw new Error("Missing tapLeafScript on commit input");
     const sigs = input.tapScriptSig;
     if (!sigs || sigs.length === 0) {
-      throw new Error(
-        "Commit input signature missing. Your wallet may not support tapscript script-path signing; Unisat is supported."
-      );
+      // A bare envelope needs no signature; buildTapscriptWitness adds OP_TRUE.
+      const bareEnvelope =
+        leaf.script.length >= 6 && leaf.script[0] === 0x00 && leaf.script[1] === 0x63;
+      if (!bareEnvelope) {
+        throw new Error(
+          "Commit input signature missing. Your wallet may not support tapscript script-path signing; Unisat is supported."
+        );
+      }
+      return {
+        finalScriptWitness: witnessStackToScriptWitness(
+          buildTapscriptWitness(Buffer.from(leaf.script), Buffer.from(leaf.controlBlock))
+        ),
+      };
     }
     return {
       finalScriptWitness: witnessStackToScriptWitness(

@@ -36,6 +36,7 @@ export async function POST(req: Request) {
       postageSats: Number(body.postageSats) || MINT_POSTAGE_SATS,
       artistFeeSats: Number(body.artistFeeSats) || MINT_PRICE_SATS,
       feeRateSatVb: feeRate,
+      requireCommitSignature: body.requireCommitSignature !== false,
     });
 
     return NextResponse.json({

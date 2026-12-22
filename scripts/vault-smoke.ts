@@ -181,6 +181,30 @@ revealPsbt.addInput({
   tapLeafScript: [{ leafVersion: 0xc0, script: env, controlBlock }],
 });
 revealPsbt.addOutput({ address: commit.address!, value: BigInt(500) });
+// Bare-envelope (Xverse compatibility) reveal: no signature, OP_TRUE argument.
+const bareEnv = buildInscriptionEnvelope({ delegateInscriptionId: delegateId });
+const bareCommit = bitcoin.payments.p2tr({
+  internalPubkey: nums,
+  scriptTree: { output: bareEnv },
+  redeem: { output: bareEnv, redeemVersion: 0xc0 },
+  network: bitcoin.networks.bitcoin,
+});
+const bareControl = Buffer.from(bareCommit.witness![bareCommit.witness!.length - 1]);
+const barePsbt = new bitcoin.Psbt({ network: bitcoin.networks.bitcoin });
+barePsbt.addInput({
+  hash: "00".repeat(32),
+  index: 0,
+  witnessUtxo: { script: Buffer.from(bareCommit.output!), value: BigInt(1000) },
+  tapLeafScript: [{ leafVersion: 0xc0, script: bareEnv, controlBlock: bareControl }],
+});
+barePsbt.addOutput({ address: bareCommit.address!, value: BigInt(500) });
+const parsedBare = bitcoin.Transaction.fromHex(finalizeMintReveal(barePsbt.toBase64()));
+check(
+  "bare-envelope reveal finalizes with an OP_TRUE argument",
+  parsedBare.ins[0].witness.length === 3 &&
+    Buffer.from(parsedBare.ins[0].witness[0]).toString("hex") === "01"
+);
+
 // Wallet-provided tapscript signature (contents not verified by finalization).
 revealPsbt.data.inputs[0].tapScriptSig = [
   { pubkey: nums, leafHash: Buffer.alloc(32), signature: Buffer.alloc(64, 1) },

@@ -42,6 +42,7 @@ interface PendingMint {
   commitTxid: string;
   commitValueSats: number;
   metadata: unknown;
+  requireCommitSignature?: boolean;
   parent?: MintParent;
   ordinalsAddress: string;
   ordinalsPublicKey: string;
@@ -143,6 +144,9 @@ export default function MintPage() {
   const [waitTick, setWaitTick] = useState(0);
   const [feeInfo, setFeeInfo] = useState<{ commit: number; reveal: number } | null>(null);
   const [fastReveal, setFastReveal] = useState(false);
+  // Xverse cannot script-path sign the untweaked key, so its compatible mode
+  // uses a bare envelope commit (bearer output during the reveal window).
+  const [compatMode, setCompatMode] = useState(false);
 
   const [feePreset, setFeePreset] = useState<"economy" | "normal" | "fast" | "custom">("economy");
   const [customFee, setCustomFee] = useState("");
@@ -286,6 +290,7 @@ export default function MintPage() {
           postageSats: params.postageSats,
           artistFeeSats: params.artistFeeSats,
           feeRateSatVb: params.feeRateSatVb,
+          requireCommitSignature: params.requireCommitSignature !== false,
           commitTxid: params.commitTxid,
           verify: true,
         }),
@@ -315,10 +320,12 @@ export default function MintPage() {
           autoFinalize: false,
         });
         signedReveal = signed.signedPsbt;
-        assertTapscriptSignatureKey(
-          signedReveal,
-          params.ordinalsPublicKey.length === 66 ? params.ordinalsPublicKey.slice(2) : params.ordinalsPublicKey
-        );
+        if (params.requireCommitSignature !== false) {
+          assertTapscriptSignatureKey(
+            signedReveal,
+            params.ordinalsPublicKey.length === 66 ? params.ordinalsPublicKey.slice(2) : params.ordinalsPublicKey
+          );
+        }
       }
 
       setStep("broadcasting-reveal");
@@ -372,6 +379,7 @@ export default function MintPage() {
         postageSats: MINT_POSTAGE_SATS,
         artistFeeSats: MINT_PRICE_SATS,
         feeRateSatVb: feeRate,
+        requireCommitSignature: !compatMode,
       };
 
       // Server builds the commit (same code, centralized like the competition).
@@ -418,10 +426,12 @@ export default function MintPage() {
           autoFinalize: false,
         });
         signedReveal = signed.signedPsbt;
-        assertTapscriptSignatureKey(
-          signedReveal,
-          ordinalsPublicKey.length === 66 ? ordinalsPublicKey.slice(2) : ordinalsPublicKey
-        );
+        if (!compatMode) {
+          assertTapscriptSignatureKey(
+            signedReveal,
+            ordinalsPublicKey.length === 66 ? ordinalsPublicKey.slice(2) : ordinalsPublicKey
+          );
+        }
       }
 
       const pendingMint: PendingMint = {
@@ -429,6 +439,7 @@ export default function MintPage() {
         commitTxid: finalizedCommit.txid,
         commitValueSats: commitData.commitValueSats,
         metadata: { collection: MINT_COLLECTION_NAME },
+        requireCommitSignature: !compatMode,
         parent,
         ordinalsAddress,
         ordinalsPublicKey,
@@ -707,6 +718,34 @@ export default function MintPage() {
         <Stat label="MINT ENDS" value={`BLOCK ${MINT_END_BLOCK.toLocaleString()}`} />
       </StatBar>
 
+      <Panel
+        title="WALLET COMPATIBILITY"
+        tone={compatMode ? "warning" : "default"}
+        right={<Badge tone={compatMode ? "warn" : "ok"}>{compatMode ? "BEARER COMMIT" : "SIGNED COMMIT"}</Badge>}
+      >
+        <label className="flex items-start gap-2 text-[10px] text-crt-dim cursor-pointer">
+          <input
+            type="checkbox"
+            checked={compatMode}
+            onChange={(e) => {
+              setCompatMode(e.target.checked);
+              if (e.target.checked) setFastReveal(true);
+            }}
+            className="mt-0.5"
+          />
+          <span>
+            XVERSE COMPATIBILITY MODE: USE A BARE-ENVELOPE COMMIT (NO OWNER SIGNATURE IN THE LEAF).
+            REQUIRED FOR XVERSE, WHICH CANNOT SIGN THE UNTWEAKED TAPSCRIPT KEY.
+            {compatMode && (
+              <span className="block text-crt mt-1">
+                TRADE-OFF: THE COMMIT OUTPUT IS A BEARER OUTPUT ONCE THE REVEAL IS BROADCAST. FAST REVEAL IS
+                ENABLED AUTOMATICALLY; KEEP THE FEES COMPETITIVE AND REVEAL IMMEDIATELY.
+              </span>
+            )}
+          </span>
+        </label>
+      </Panel>
+
       <Panel title="MINER FEE RATE">
         <div className="flex flex-wrap items-center gap-1.5">
           {([
@@ -750,11 +789,11 @@ export default function MintPage() {
       {!walletCanSignTapscript && (
         <Panel tone="warning">
           <div className="space-y-1">
-            <div className="text-crt">XVERSE TAPSCRIPT SIGNING IS UNVERIFIED.</div>
+            <div className="text-crt">XVERSE NEEDS COMPATIBILITY MODE.</div>
             <div className="text-crt-dim text-[10px]">
-              THE REVEAL NEEDS A TAPSCRIPT SCRIPT-PATH SIGNATURE. NOTHING IS BROADCAST UNTIL BOTH THE
-              COMMIT AND THE REVEAL ARE SIGNED, SO A FAILURE LEAVES NO STRANDED COMMIT. IF IT FAILS,
-              TRY UNISAT.
+              XVERSE CANNOT SIGN THE UNTWEAKED TAPSCRIPT KEY. ENABLE XVERSE COMPATIBILITY MODE ABOVE
+              (BEARER COMMIT, FAST REVEAL) OR USE UNISAT. NOTHING IS BROADCAST UNTIL BOTH TRANSACTIONS
+              ARE SIGNED.
             </div>
           </div>
         </Panel>
