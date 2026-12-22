@@ -802,11 +802,12 @@ export default function MintPage() {
       {!walletCanSignTapscript && (
         <Panel tone="warning">
           <div className="space-y-1">
-            <div className="text-crt">XVERSE NEEDS COMPATIBILITY MODE.</div>
+            <div className="text-crt">XVERSE SIGNING CHECK</div>
             <div className="text-crt-dim text-[10px]">
-              XVERSE CANNOT SIGN THE UNTWEAKED TAPSCRIPT KEY. ENABLE XVERSE COMPATIBILITY MODE ABOVE
-              (BEARER COMMIT, FAST REVEAL) OR USE UNISAT. NOTHING IS BROADCAST UNTIL BOTH TRANSACTIONS
-              ARE SIGNED.
+              XVERSE HAS SIGNED TAPSCRIPT LEAVES ON OTHER PLATFORMS, BUT ITS DAPP API DOES NOT EXPOSE
+              LEAF-SIGNING OPTIONS. IF THE REVEAL SIGNATURE IS REJECTED, THE MINT ABORTS BEFORE
+              BROADCASTING - NO STRANDED COMMIT. FALLBACKS: UNISAT, AN OFFLINE SIGNER, OR XVERSE
+              COMPATIBILITY MODE (BEARER COMMIT + FAST REVEAL).
             </div>
           </div>
         </Panel>
