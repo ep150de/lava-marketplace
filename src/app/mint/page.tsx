@@ -111,7 +111,7 @@ async function waitForConfirmation(txid: string, onTick: (n: number) => void): P
 }
 
 export default function MintPage() {
-  const { connected, adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey } = useWallet();
+  const { connected, type: walletType, adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey } = useWallet();
   const { inscriptions, loading: inscriptionsLoading } = useInscriptions("all");
   const { getListingForInscription } = useListings("all");
   const { feeRates } = useFeeRate();
@@ -165,6 +165,8 @@ export default function MintPage() {
   }, [feePreset, customFee]);
   const mintClosed = blockHeight !== null && blockHeight >= MINT_END_BLOCK;
   const configured = Boolean(WALL_DELEGATE_INSCRIPTION_ID);
+  // The reveal requires a tapscript script-path signature; Xverse does not support it.
+  const walletCanSignTapscript = walletType !== "xverse";
 
   useEffect(() => {
     try {
@@ -620,6 +622,17 @@ export default function MintPage() {
         </div>
       </Panel>
 
+      {!walletCanSignTapscript && (
+        <Panel tone="danger">
+          <div className="text-crt-error space-y-1">
+            <div>XVERSE CANNOT SIGN THIS MINT.</div>
+            <div className="text-crt-dim text-[10px]">
+              THE REVEAL NEEDS A TAPSCRIPT SCRIPT-PATH SIGNATURE. CONNECT UNISAT, OR USE A WALLET THAT
+              SUPPORTS SIGNING CUSTOM TAPSCRIPT LEAVES. YOUR COMMIT OUTPUT IS SAFE AND RECOVERABLE.
+            </div>
+          </div>
+        </Panel>
+      )}
       {!configured && (
         <Panel tone="danger">
           <span className="text-crt-error">
@@ -967,7 +980,7 @@ export default function MintPage() {
         <Button
           variant="primary"
           onClick={handleMint}
-          disabled={!configured || mintClosed || busy || Boolean(feeRateError) || feeRate <= 0 || (parentEnabled && !selectedParent)}
+          disabled={!configured || !walletCanSignTapscript || mintClosed || busy || Boolean(feeRateError) || feeRate <= 0 || (parentEnabled && !selectedParent)}
         >
           {busy ? STEP_LABELS[step] : "MINT WALL OF ENTROPY"}
         </Button>

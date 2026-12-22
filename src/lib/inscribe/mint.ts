@@ -227,10 +227,11 @@ export async function createMintPsbts(params: CreateMintParams): Promise<CreateM
     tapLeafScript: [
       {
         leafVersion: LEAF_VERSION_TAPSCRIPT,
-        script: envelope,
+        script: commitScript,
         controlBlock,
       },
     ],
+    tapInternalKey: internalPubkey,
   });
 
   // The commit input needs a script-path signature (untweaked key).
