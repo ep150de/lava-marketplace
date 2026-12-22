@@ -30,6 +30,7 @@ import {
   WALL_DELEGATE_INSCRIPTION_ID,
 } from "@/lib/mint/config";
 import { formatSats, truncateInscriptionId } from "@/utils/format";
+import { MIN_FEE_RATE } from "@/utils/constants";
 import config from "../../../marketplace.config";
 
 const RESUME_KEY = "wall-of-entropy-pending-mint";
@@ -133,7 +134,28 @@ export default function MintPage() {
   const [waitTick, setWaitTick] = useState(0);
   const [feeInfo, setFeeInfo] = useState<{ commit: number; reveal: number } | null>(null);
 
-  const feeRate = useMemo(() => Math.max(feeRates?.economy ?? 1, 1), [feeRates]);
+  const [feePreset, setFeePreset] = useState<"economy" | "normal" | "fast" | "custom">("economy");
+  const [customFee, setCustomFee] = useState("");
+
+  const feeRate = useMemo(() => {
+    if (feePreset === "custom") {
+      const parsed = parseFloat(customFee);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    if (!feeRates) return 1;
+    if (feePreset === "fast") return feeRates.halfHour;
+    if (feePreset === "normal") return feeRates.hour;
+    return feeRates.economy;
+  }, [feePreset, customFee, feeRates]);
+
+  const feeRateError = useMemo(() => {
+    if (feePreset !== "custom") return null;
+    if (!customFee) return "Enter a fee rate";
+    const parsed = parseFloat(customFee);
+    if (!Number.isFinite(parsed)) return "Invalid number";
+    if (parsed < MIN_FEE_RATE) return `Minimum ${MIN_FEE_RATE} sat/vB`;
+    return null;
+  }, [feePreset, customFee]);
   const mintClosed = blockHeight !== null && blockHeight >= MINT_END_BLOCK;
   const configured = Boolean(WALL_DELEGATE_INSCRIPTION_ID);
 
@@ -474,6 +496,46 @@ export default function MintPage() {
         <Stat label="MINT ENDS" value={`BLOCK ${MINT_END_BLOCK.toLocaleString()}`} />
       </StatBar>
 
+      <Panel title="MINER FEE RATE">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {([
+            { key: "economy", label: "ECONOMY", rate: feeRates?.economy ?? null },
+            { key: "normal", label: "NORMAL", rate: feeRates?.hour ?? null },
+            { key: "fast", label: "FAST", rate: feeRates?.halfHour ?? null },
+            { key: "custom", label: "CUSTOM", rate: null },
+          ] as const).map((preset) => (
+            <button
+              key={preset.key}
+              onClick={() => setFeePreset(preset.key)}
+              aria-pressed={feePreset === preset.key}
+              className={`px-2 py-1 border font-mono text-[10px] uppercase tracking-wider cursor-pointer transition-all ${
+                feePreset === preset.key
+                  ? "border-crt text-crt bg-crt/10"
+                  : "border-crt-border text-crt-dim hover:border-crt-dim hover:text-crt"
+              }`}
+            >
+              {preset.label}
+              {preset.rate !== null && <span className="ml-1 opacity-70">{preset.rate}</span>}
+            </button>
+          ))}
+          {feePreset === "custom" && (
+            <input
+              type="text"
+              inputMode="decimal"
+              value={customFee}
+              onChange={(e) => setCustomFee(e.target.value)}
+              placeholder={`min ${MIN_FEE_RATE}`}
+              aria-label="Custom fee rate in sat/vB"
+              className="w-24 bg-transparent border border-crt-dim text-crt font-mono text-xs px-2 py-1 outline-none placeholder:text-crt-border"
+            />
+          )}
+        </div>
+        {feeRateError && <div className="text-crt-error text-[10px] mt-1">! {feeRateError}</div>}
+        <div className="text-crt-dim text-[10px] mt-1">
+          EFFECTIVE: {feeRate} SAT/VB. APPLIES TO THE COMMIT, THE REVEAL AND ANY PARENT INPUT.
+        </div>
+      </Panel>
+
       {!configured && (
         <Panel tone="danger">
           <span className="text-crt-error">
@@ -769,7 +831,7 @@ export default function MintPage() {
         <Button
           variant="primary"
           onClick={handleMint}
-          disabled={!configured || mintClosed || busy || (parentEnabled && !selectedParent)}
+          disabled={!configured || mintClosed || busy || Boolean(feeRateError) || feeRate <= 0 || (parentEnabled && !selectedParent)}
         >
           {busy ? STEP_LABELS[step] : "MINT WALL OF ENTROPY"}
         </Button>
