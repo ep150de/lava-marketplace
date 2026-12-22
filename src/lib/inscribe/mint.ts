@@ -12,6 +12,7 @@ import {
 import { estimateTransactionVsize } from "@/lib/psbt/fee-calculator";
 import { validateInscriptionTransfer, type TransactionOutput } from "@/lib/psbt/validate";
 import { witnessStackToScriptWitness } from "@/lib/psbt/unlock-timelock";
+import { buildTapscriptWitness } from "@/lib/psbt/tapscript-witness";
 import { buildInscriptionEnvelope } from "./envelope";
 
 bitcoin.initEccLib(ecc);
@@ -320,10 +321,9 @@ export function finalizeMintReveal(psbtBase64: string): string {
     const leaf = input.tapLeafScript && input.tapLeafScript[0];
     if (!leaf) throw new Error("Missing tapLeafScript on commit input");
     return {
-      finalScriptWitness: witnessStackToScriptWitness([
-        Buffer.from(leaf.script),
-        Buffer.from(leaf.controlBlock),
-      ]),
+      finalScriptWitness: witnessStackToScriptWitness(
+        buildTapscriptWitness(Buffer.from(leaf.script), Buffer.from(leaf.controlBlock))
+      ),
     };
   });
 

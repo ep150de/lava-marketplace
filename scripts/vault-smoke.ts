@@ -285,8 +285,9 @@ check("address type p2wpkh", addressType("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8
       recovery.destinationValueSats < 10822
   );
   check(
-    "commit recovery witness is [script, controlBlock]",
-    parsedRecovery.ins[0].witness.length === 2
+    "commit recovery witness is [OP_TRUE, script, controlBlock]",
+    parsedRecovery.ins[0].witness.length === 3 &&
+      Buffer.from(parsedRecovery.ins[0].witness[0]).toString("hex") === "01"
   );
 
   // Envelope-based recovery (legacy record gone)

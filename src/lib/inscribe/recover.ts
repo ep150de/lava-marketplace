@@ -3,6 +3,7 @@ import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";
 import { LEAF_VERSION_TAPSCRIPT } from "@/utils/constants";
 import { witnessStackToScriptWitness } from "@/lib/psbt/unlock-timelock";
+import { buildTapscriptWitness } from "@/lib/psbt/tapscript-witness";
 import { buildInscriptionEnvelope } from "./envelope";
 
 bitcoin.initEccLib(ecc);
@@ -286,10 +287,9 @@ export function finalizeCommitRecovery(psbtBase64: string): string {
     const leaf = input.tapLeafScript && input.tapLeafScript[0];
     if (!leaf) throw new Error("Missing tapleaf script on commit input");
     return {
-      finalScriptWitness: witnessStackToScriptWitness([
-        Buffer.from(leaf.script),
-        Buffer.from(leaf.controlBlock),
-      ]),
+      finalScriptWitness: witnessStackToScriptWitness(
+        buildTapscriptWitness(Buffer.from(leaf.script), Buffer.from(leaf.controlBlock))
+      ),
     };
   });
 

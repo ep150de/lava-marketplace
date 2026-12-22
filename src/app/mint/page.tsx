@@ -139,6 +139,7 @@ export default function MintPage() {
   const [recoverPsbt, setRecoverPsbt] = useState<string | null>(null);
   const [waitTick, setWaitTick] = useState(0);
   const [feeInfo, setFeeInfo] = useState<{ commit: number; reveal: number } | null>(null);
+  const [fastReveal, setFastReveal] = useState(false);
 
   const [feePreset, setFeePreset] = useState<"economy" | "normal" | "fast" | "custom">("economy");
   const [customFee, setCustomFee] = useState("");
@@ -402,7 +403,7 @@ export default function MintPage() {
       savePending(pendingMint);
 
       setStep("awaiting-commit");
-      await waitForConfirmation(commit, setWaitTick);
+      if (!fastReveal) await waitForConfirmation(commit, setWaitTick);
       await broadcastReveal(pendingMint);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Mint failed";
@@ -412,7 +413,7 @@ export default function MintPage() {
     }
   }, [
     adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey,
-    mintClosed, parentEnabled, selectedParent, feeRate, savePending, broadcastReveal,
+    mintClosed, parentEnabled, selectedParent, feeRate, savePending, broadcastReveal, fastReveal,
   ]);
 
   const handleResume = useCallback(async () => {
@@ -949,6 +950,19 @@ export default function MintPage() {
             </div>
           )}
         </div>
+
+        <label className="flex items-start gap-2 text-[10px] text-crt-dim cursor-pointer mb-2">
+          <input
+            type="checkbox"
+            checked={fastReveal}
+            onChange={(e) => setFastReveal(e.target.checked)}
+            className="mt-0.5"
+          />
+          <span>
+            FAST REVEAL: BROADCAST THE REVEAL IMMEDIATELY, SPENDING THE UNCONFIRMED COMMIT.
+            SAVES ~10 MINUTES BUT THE REVEAL DIES IF THE COMMIT IS DROPPED OR REPLACED.
+          </span>
+        </label>
 
         <Button
           variant="primary"
