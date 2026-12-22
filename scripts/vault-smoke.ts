@@ -12,9 +12,11 @@ import {
 import { groupByUtxo } from "../src/lib/psbt/create-bulk-vault-transfer";
 import { validateInscriptionTransfer } from "../src/lib/psbt/validate";
 import {
+  buildCommitRecoveryPsbt,
   buildInscriptionEnvelope,
   encodeCbor,
   encodeInscriptionId,
+  finalizeCommitRecovery,
   finalizeMintReveal,
 } from "../src/lib/inscribe";
 import {
@@ -232,5 +234,58 @@ check("slip39: 128-bit secret round trip", Buffer.from(back16).toString("hex") =
 check("address type p2tr", addressType("bc1pp8jjn7mhyqzp2qs3jahl848kw2v9lhupu7fdavs9wc3tx4tkja6qd3pfyx") === "p2tr");
 check("address type p2wpkh", addressType("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4") === "p2wpkh");
 
-console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
-process.exit(failures === 0 ? 0 : 1);
+(async () => {
+  // Commit recovery: sweep a stranded commit through the tapscript path.
+  const recoverEnv = buildInscriptionEnvelope({
+    delegateInscriptionId: delegateId,
+    metadata: { collection: "Wall of Entropy" },
+  });
+  const recoverCommit = bitcoin.payments.p2tr({
+    internalPubkey: nums,
+    scriptTree: { output: recoverEnv },
+    redeem: { output: recoverEnv, redeemVersion: 0xc0 },
+    network: bitcoin.networks.bitcoin,
+  });
+  const recoverControl = Buffer.from(recoverCommit.witness![recoverCommit.witness!.length - 1]);
+
+  const legacyPsbt = new bitcoin.Psbt({ network: bitcoin.networks.bitcoin });
+  legacyPsbt.addInput({
+    hash: "aa".repeat(32),
+    index: 0,
+    witnessUtxo: { script: Buffer.from(recoverCommit.output!), value: BigInt(10822) },
+    tapLeafScript: [{ leafVersion: 0xc0, script: recoverEnv, controlBlock: recoverControl }],
+  });
+  legacyPsbt.addOutput({ address: recoverCommit.address!, value: BigInt(10822) });
+
+  const commitTxid = "bb".repeat(32);
+  const recovery = await buildCommitRecoveryPsbt({
+    commitTxid,
+    legacyRevealPsbtBase64: legacyPsbt.toBase64(),
+    destinationAddress: recoverCommit.address!,
+    feeRateSatVb: 2,
+    commitOutput: {
+      scriptHex: Buffer.from(recoverCommit.output!).toString("hex"),
+      valueSats: 10822,
+      address: recoverCommit.address!,
+    },
+  });
+
+  const rawRecovery = finalizeCommitRecovery(recovery.psbtBase64);
+  const parsedRecovery = bitcoin.Transaction.fromHex(rawRecovery);
+  check(
+    "commit recovery spends the actual commit outpoint",
+    Buffer.from(parsedRecovery.ins[0].hash).reverse().toString("hex") === commitTxid
+  );
+  check(
+    "commit recovery pays destination minus fee",
+    Number(parsedRecovery.outs[0].value) === recovery.destinationValueSats &&
+      recovery.destinationValueSats < 10822
+  );
+  check(
+    "commit recovery witness is [script, controlBlock]",
+    parsedRecovery.ins[0].witness.length === 2
+  );
+
+  console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
+  process.exitCode = failures === 0 ? 0 : 1;
+})();

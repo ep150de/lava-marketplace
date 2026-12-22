@@ -20,7 +20,7 @@ import { useListings } from "@/hooks/useListings";
 import { useFeeRate } from "@/hooks/useFeeRate";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { getInscriptionPreviewUrl, isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
-import { createMintPsbts, finalizeMintReveal, type MintParent } from "@/lib/inscribe";
+import { createMintPsbts, finalizeMintReveal, buildCommitRecoveryPsbt, finalizeCommitRecovery, type MintParent } from "@/lib/inscribe";
 import { broadcastTxHex } from "@/lib/bitcoin/broadcast";
 import {
   MINT_COLLECTION_NAME,
@@ -48,6 +48,12 @@ interface PendingMint {
   postageSats: number;
   artistFeeSats: number;
   feeRateSatVb: number;
+}
+
+interface LegacyPendingMint {
+  commitTxid: string;
+  revealPsbtBase64: string;
+  parentUsed: boolean;
 }
 
 type Step =
@@ -123,6 +129,7 @@ export default function MintPage() {
   const [commitTxid, setCommitTxid] = useState<string | null>(null);
   const [revealTxid, setRevealTxid] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingMint | null>(null);
+  const [legacyPending, setLegacyPending] = useState<LegacyPendingMint | null>(null);
   const [waitTick, setWaitTick] = useState(0);
   const [feeInfo, setFeeInfo] = useState<{ commit: number; reveal: number } | null>(null);
 
@@ -134,13 +141,13 @@ export default function MintPage() {
     try {
       const raw = localStorage.getItem(RESUME_KEY);
       if (!raw) return;
-      const parsed = JSON.parse(raw) as PendingMint;
-      if (parsed.version !== 2) {
-        // Old format (pre-reveal-rebuild): discard rather than risk a bad reveal.
-        localStorage.removeItem(RESUME_KEY);
-        return;
+      const parsed = JSON.parse(raw) as PendingMint | LegacyPendingMint;
+      if ("version" in parsed && parsed.version === 2) {
+        setPending(parsed);
+      } else if ("revealPsbtBase64" in parsed && parsed.revealPsbtBase64) {
+        // Legacy record: keep it so the stranded commit can be recovered.
+        setLegacyPending(parsed);
       }
-      setPending(parsed);
     } catch {
       // ignore
     }
@@ -400,6 +407,34 @@ export default function MintPage() {
     }
   }, [pending, broadcastReveal, ordinalsAddress]);
 
+  const handleRecoverCommit = useCallback(async () => {
+    if (!legacyPending || !ordinalsAddress) return;
+    setError(null);
+    setStep("building");
+    try {
+      const built = await buildCommitRecoveryPsbt({
+        commitTxid: legacyPending.commitTxid,
+        legacyRevealPsbtBase64: legacyPending.revealPsbtBase64,
+        destinationAddress: ordinalsAddress,
+        feeRateSatVb: feeRate,
+      });
+      setStep("broadcasting-reveal");
+      const rawTx = finalizeCommitRecovery(built.psbtBase64);
+      const txid = await broadcastTxHex(rawTx);
+      setRevealTxid(txid);
+      setCommitTxid(legacyPending.commitTxid);
+      localStorage.removeItem(RESUME_KEY);
+      setLegacyPending(null);
+      setStep("complete");
+      toast(`Commit recovered: ${built.destinationValueSats} sats`, "success");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Commit recovery failed";
+      setError(message);
+      setStep("error");
+      toast(message, "error");
+    }
+  }, [legacyPending, ordinalsAddress, feeRate]);
+
   const busy = step !== "idle" && step !== "complete" && step !== "error";
   const blocksRemaining = blockHeight !== null ? Math.max(0, MINT_END_BLOCK - blockHeight) : null;
 
@@ -449,6 +484,28 @@ export default function MintPage() {
       {mintClosed && (
         <Panel tone="danger">
           <span className="text-crt-error">MINT CLOSED: BLOCK {MINT_END_BLOCK.toLocaleString()} REACHED.</span>
+        </Panel>
+      )}
+
+      {legacyPending && step === "idle" && (
+        <Panel title="LEGACY PENDING MINT" tone="warning">
+          <div className="text-crt-dim mb-2 space-y-1">
+            <div>COMMIT: {legacyPending.commitTxid}</div>
+            <div className="text-[10px]">
+              THIS MINT CANNOT BE RESUMED SAFELY, BUT ITS COMMIT OUTPUT IS UNSPENT AND CAN BE SWEPT BACK TO YOU.
+              THE RECOVERY USES THE SCRIPT PATH, SO NO WALLET SIGNATURE IS NEEDED.
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="primary" size="sm" onClick={handleRecoverCommit}>RECOVER COMMIT</Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => { localStorage.removeItem(RESUME_KEY); setLegacyPending(null); }}
+            >
+              DISMISS
+            </Button>
+          </div>
         </Panel>
       )}
 
