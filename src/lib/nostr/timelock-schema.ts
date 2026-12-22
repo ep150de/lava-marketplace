@@ -6,7 +6,7 @@ import {
 import type { TimelockMode } from "@/lib/psbt/create-timelock";
 
 /**
- * Nostr Event Schema for Timelock (Trust Fund) entries
+ * Nostr Event Schema for Timelock (Time Locks) entries
  *
  * Uses NIP-78 (kind 30078) parameterized replaceable events.
  * Content is NIP-44 encrypted (self-encrypt) for privacy.

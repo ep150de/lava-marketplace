@@ -21,7 +21,7 @@ interface ChildTreeState {
   remaining: number;
 }
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 20;
 
 export function GenealogyTree({ inscriptionId, initialGenealogy }: GenealogyTreeProps) {
   const router = useRouter();

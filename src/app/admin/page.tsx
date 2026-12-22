@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Button, Input, TextArea } from "@/components/crt";
+import { PageHeader, Panel } from "@/components/ui";
 import { useWallet } from "@/hooks/useWallet";
 import config, { type MarketplaceConfig } from "../../../marketplace.config";
 
@@ -168,20 +169,16 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-4 font-mono max-w-3xl mx-auto">
-      {/* Header */}
-      <div className="border-b border-crt-dim pb-2">
-        <div className="text-crt-bright text-sm">ADMIN PANEL</div>
-        <div className="text-crt-dim text-xs mt-1">
-          CONFIGURE MARKETPLACE SETTINGS | OVERRIDES STORED IN LOCALSTORAGE
-        </div>
-      </div>
+      <PageHeader
+        title="ADMIN PANEL"
+        subtitle="CONFIGURE MARKETPLACE SETTINGS | OVERRIDES STORED IN LOCALSTORAGE"
+      />
 
-      {/* Warning */}
-      <div className="border border-crt-border/50 p-2 text-[10px] text-crt-dim">
+      <Panel tone="warning" className="text-[10px] text-crt-dim">
         NOTE: CHANGES HERE ARE STORED IN YOUR BROWSER&apos;S LOCALSTORAGE AND OVERRIDE
         THE DEFAULT marketplace.config.ts VALUES. TO MAKE PERMANENT CHANGES, UPDATE
         THE CONFIG FILE DIRECTLY AND REBUILD.
-      </div>
+      </Panel>
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-1">

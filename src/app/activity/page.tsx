@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Loader } from "@/components/crt";
+import { Badge, EmptyState, PageHeader, Panel, Skeleton } from "@/components/ui";
 import { useActivity } from "@/hooks/useActivity";
 import { formatBtc, formatSats, truncateAddress, truncateInscriptionId, formatTimeAgo } from "@/utils/format";
 import { useRouter } from "next/navigation";
@@ -12,48 +12,40 @@ export default function ActivityPage() {
 
   return (
     <div className="space-y-4">
-      {/* Page header */}
-      <div className="border-b border-crt-dim pb-2 font-mono">
-        <div className="text-crt-bright text-sm">ACTIVITY LOG</div>
-        <div className="text-crt-dim text-xs mt-1">
-          ALL MARKETPLACE LISTINGS AND SALES
-          {verifying && (
-            <span className="ml-2 text-crt animate-pulse">[ VERIFYING ON-CHAIN... ]</span>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        title="ACTIVITY LOG"
+        subtitle={
+          <>
+            ALL MARKETPLACE LISTINGS AND SALES
+            {verifying && <Badge tone="warn" className="ml-2">VERIFYING ON-CHAIN</Badge>}
+          </>
+        }
+      />
 
       {loading && (
-        <div className="flex justify-center py-12">
-          <Loader text="QUERYING NOSTR RELAYS" variant="cursor" />
+        <div className="space-y-1" aria-label="Loading activity">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <Skeleton key={i} className="h-8" />
+          ))}
         </div>
       )}
 
       {error && (
-        <div className="border border-crt-error p-3 font-mono text-xs text-crt-error">
-          ERROR: {error}
-        </div>
+        <Panel tone="danger">
+          <span className="text-crt-error">ERROR: {error}</span>
+        </Panel>
       )}
 
       {!loading && events.length === 0 && (
-        <div className="text-center py-12 font-mono">
-          <pre className="text-crt-dim text-xs leading-tight inline-block text-left">
-{`
-  ┌──────────────────────────────────┐
-  │                                  │
-  │   NO ACTIVITY RECORDED           │
-  │                                  │
-  │   MARKETPLACE EVENTS WILL        │
-  │   APPEAR HERE AS THEY OCCUR.     │
-  │                                  │
-  └──────────────────────────────────┘
-`}
-          </pre>
-        </div>
+        <EmptyState
+          title="NO ACTIVITY RECORDED"
+          hint="MARKETPLACE EVENTS WILL APPEAR HERE AS THEY OCCUR."
+        />
       )}
 
       {!loading && events.length > 0 && (
-        <div className="space-y-0">
+        <div className="overflow-x-auto ui-scroll">
+        <div className="space-y-0 min-w-[640px]">
           {/* Column headers */}
           <div className="grid grid-cols-12 gap-2 px-2 py-1 border-b border-crt-dim font-mono text-[10px] text-crt-dim">
             <div className="col-span-1">TYPE</div>
@@ -129,6 +121,7 @@ export default function ActivityPage() {
               : "---"
             }
           </div>
+        </div>
         </div>
       )}
     </div>

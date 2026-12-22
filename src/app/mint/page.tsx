@@ -1,0 +1,657 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Button, Loader } from "@/components/crt";
+import {
+  Badge,
+  CopyButton,
+  EmptyState,
+  PageHeader,
+  Panel,
+  Skeleton,
+  Stat,
+  StatBar,
+  Stepper,
+  toast,
+} from "@/components/ui";
+import { useWallet } from "@/hooks/useWallet";
+import { useInscriptions } from "@/hooks/useInscriptions";
+import { useListings } from "@/hooks/useListings";
+import { useFeeRate } from "@/hooks/useFeeRate";
+import { useMarketplaceContext } from "@/context/MarketplaceContext";
+import { getInscriptionPreviewUrl, isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
+import { createMintPsbts, finalizeMintReveal } from "@/lib/inscribe";
+import { broadcastTxHex } from "@/lib/bitcoin/broadcast";
+import {
+  MINT_COLLECTION_NAME,
+  MINT_END_BLOCK,
+  MINT_POSTAGE_SATS,
+  MINT_PRICE_SATS,
+  WALL_DELEGATE_INSCRIPTION_ID,
+} from "@/lib/mint/config";
+import { formatSats, truncateInscriptionId } from "@/utils/format";
+import config from "../../../marketplace.config";
+
+const RESUME_KEY = "wall-of-entropy-pending-mint";
+
+interface PendingMint {
+  commitTxid: string;
+  revealPsbtBase64: string;
+  parentUsed: boolean;
+}
+
+type Step =
+  | "idle"
+  | "building"
+  | "signing-commit"
+  | "broadcasting-commit"
+  | "awaiting-commit"
+  | "signing-reveal"
+  | "broadcasting-reveal"
+  | "complete"
+  | "error";
+
+const STEP_LABELS: Record<Step, string> = {
+  idle: "READY",
+  building: "BUILDING COMMIT + REVEAL",
+  "signing-commit": "SIGN COMMIT IN WALLET",
+  "broadcasting-commit": "BROADCASTING COMMIT",
+  "awaiting-commit": "WAITING FOR COMMIT CONFIRMATION",
+  "signing-reveal": "SIGN PARENT INPUT IN WALLET",
+  "broadcasting-reveal": "BROADCASTING REVEAL",
+  complete: "MINT COMPLETE",
+  error: "ERROR",
+};
+
+const MINT_STEPS = [
+  { key: "connect", label: "CONNECT" },
+  { key: "configure", label: "CONFIGURE" },
+  { key: "review", label: "REVIEW" },
+  { key: "commit", label: "COMMIT" },
+  { key: "reveal", label: "REVEAL" },
+  { key: "done", label: "DONE" },
+];
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForConfirmation(txid: string, onTick: (n: number) => void): Promise<void> {
+  for (let i = 0; i < 60; i++) {
+    onTick(i);
+    try {
+      const res = await fetch(`https://mempool.space/api/tx/${txid}`, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.status?.confirmed) return;
+      }
+    } catch {
+      // transient network error: keep waiting
+    }
+    await sleep(10000);
+  }
+  throw new Error("Commit not confirmed after 10 minutes. Use RESUME later.");
+}
+
+export default function MintPage() {
+  const { connected, adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey } = useWallet();
+  const { inscriptions, loading: inscriptionsLoading } = useInscriptions("all");
+  const { getListingForInscription } = useListings("all");
+  const { feeRates } = useFeeRate();
+  const { blockHeight } = useMarketplaceContext();
+
+  const [parentEnabled, setParentEnabled] = useState(false);
+  const [selectedParent, setSelectedParent] = useState<InscriptionData | null>(null);
+  const [parentQuery, setParentQuery] = useState("");
+  const [collectionMap, setCollectionMap] = useState<Record<string, boolean>>({});
+  const [showThumbnails, setShowThumbnails] = useState(false);
+  const [previewLoaded, setPreviewLoaded] = useState(false);
+  const [previewTimedOut, setPreviewTimedOut] = useState(false);
+
+  const [step, setStep] = useState<Step>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [commitTxid, setCommitTxid] = useState<string | null>(null);
+  const [revealTxid, setRevealTxid] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingMint | null>(null);
+  const [waitTick, setWaitTick] = useState(0);
+  const [feeInfo, setFeeInfo] = useState<{ commit: number; reveal: number } | null>(null);
+
+  const feeRate = useMemo(() => Math.max(feeRates?.economy ?? 1, 1), [feeRates]);
+  const mintClosed = blockHeight !== null && blockHeight >= MINT_END_BLOCK;
+  const configured = Boolean(WALL_DELEGATE_INSCRIPTION_ID);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(RESUME_KEY);
+      if (raw) setPending(JSON.parse(raw) as PendingMint);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const savePending = useCallback((value: PendingMint | null) => {
+    setPending(value);
+    try {
+      if (value) localStorage.setItem(RESUME_KEY, JSON.stringify(value));
+      else localStorage.removeItem(RESUME_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const filteredParents = useMemo(() => {
+    const query = parentQuery.trim().toLowerCase();
+    if (!query) return inscriptions;
+    return inscriptions.filter(
+      (i) =>
+        i.inscriptionId.toLowerCase().includes(query) ||
+        String(i.inscriptionNumber).includes(query)
+    );
+  }, [inscriptions, parentQuery]);
+
+  // Check collection membership once the parent option is enabled.
+  // Reads on-chain reveal envelopes (mempool.space), not ordinals.com.
+  useEffect(() => {
+    if (!parentEnabled || inscriptions.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (const insc of inscriptions.slice(0, 40)) {
+        if (cancelled) return;
+        const eligible = await isCollectionInscription(insc);
+        if (cancelled) return;
+        setCollectionMap((prev) => ({ ...prev, [insc.inscriptionId]: eligible }));
+      }
+    })().catch(() => {});
+    return () => { cancelled = true; };
+  }, [parentEnabled, inscriptions]);
+
+  const selectParent = useCallback(async (insc: InscriptionData) => {
+    if (collectionMap[insc.inscriptionId] === false) {
+      toast("Only lava lamps from this collection can be a parent", "error");
+      return;
+    }
+    if (collectionMap[insc.inscriptionId] === true) {
+      setSelectedParent(insc);
+      return;
+    }
+    const eligible = await isCollectionInscription(insc);
+    setCollectionMap((prev) => ({ ...prev, [insc.inscriptionId]: eligible }));
+    if (eligible) setSelectedParent(insc);
+    else toast("Only lava lamps from this collection can be a parent", "error");
+  }, [collectionMap]);
+
+  // Preview load timeout
+  useEffect(() => {
+    if (!selectedParent) return;
+    setPreviewLoaded(false);
+    setPreviewTimedOut(false);
+    const timer = setTimeout(() => setPreviewTimedOut(true), 8000);
+    return () => clearTimeout(timer);
+  }, [selectedParent]);
+
+  const currentStep = useMemo(() => {
+    if (!connected) return 0;
+    if (step === "complete") return 5;
+    if (step === "signing-reveal" || step === "broadcasting-reveal") return 4;
+    if (
+      pending ||
+      step === "signing-commit" ||
+      step === "broadcasting-commit" ||
+      step === "awaiting-commit"
+    ) {
+      return 3;
+    }
+    if (step === "building") return 2;
+    return parentEnabled && !selectedParent ? 1 : 2;
+  }, [connected, step, pending, parentEnabled, selectedParent]);
+
+  const broadcastReveal = useCallback(
+    async (revealPsbt: string, parentUsed: boolean, commit: string) => {
+      if (!adapter) throw new Error("Wallet adapter unavailable");
+
+      let signedReveal = revealPsbt;
+      if (parentUsed) {
+        setStep("signing-reveal");
+        const signed = await adapter.signPsbt({
+          psbt: revealPsbt,
+          signInputs: [{ address: ordinalsAddress!, index: 1, useTweakedSigner: true }],
+          broadcast: false,
+          autoFinalize: false,
+        });
+        signedReveal = signed.signedPsbt;
+      }
+
+      setStep("broadcasting-reveal");
+      const rawTx = finalizeMintReveal(signedReveal);
+      const txid = await broadcastTxHex(rawTx);
+      setRevealTxid(txid);
+      setCommitTxid(commit);
+      savePending(null);
+      setStep("complete");
+      toast("Wall of Entropy minted", "success");
+    },
+    [adapter, ordinalsAddress, savePending]
+  );
+
+  const handleMint = useCallback(async () => {
+    if (!adapter || !ordinalsAddress || !ordinalsPublicKey || !paymentAddress || !paymentPublicKey) return;
+    if (mintClosed) return;
+
+    setError(null);
+    setRevealTxid(null);
+    setFeeInfo(null);
+    setStep("building");
+
+    try {
+      if (parentEnabled && selectedParent) {
+        const eligible = await isCollectionInscription(selectedParent);
+        if (!eligible) throw new Error("PARENT IS NOT A LAVA LAMP FROM THIS COLLECTION");
+      }
+      const parent = parentEnabled && selectedParent
+        ? (() => {
+            const [txid, vout] = selectedParent.output.split(":");
+            return {
+              inscriptionId: selectedParent.inscriptionId,
+              txid,
+              vout: parseInt(vout, 10),
+              value: selectedParent.outputValue,
+              offset: selectedParent.offset,
+            };
+          })()
+        : undefined;
+
+      const result = await createMintPsbts({
+        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+        parent,
+        metadata: { collection: MINT_COLLECTION_NAME },
+        ordinalsAddress,
+        ordinalsPublicKey,
+        paymentAddress,
+        paymentPublicKey,
+        artistAddress: config.marketplace.feeAddress,
+        postageSats: MINT_POSTAGE_SATS,
+        artistFeeSats: MINT_PRICE_SATS,
+        feeRateSatVb: feeRate,
+      });
+      setFeeInfo({ commit: result.commitMinerFeeSats, reveal: result.revealMinerFeeSats });
+
+      setStep("signing-commit");
+      const signedCommit = await adapter.signPsbt({
+        psbt: result.commitPsbtBase64,
+        signInputs: result.commitSignInputs,
+        broadcast: false,
+        autoFinalize: true,
+      });
+
+      setStep("broadcasting-commit");
+      const commit = await adapter.broadcast(signedCommit.signedPsbt);
+      setCommitTxid(commit);
+
+      savePending({
+        commitTxid: commit,
+        revealPsbtBase64: result.revealPsbtBase64,
+        parentUsed: Boolean(parent),
+      });
+
+      setStep("awaiting-commit");
+      await waitForConfirmation(commit, setWaitTick);
+      await broadcastReveal(result.revealPsbtBase64, Boolean(parent), commit);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Mint failed";
+      setError(message);
+      setStep("error");
+      toast(message, "error");
+    }
+  }, [
+    adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey,
+    mintClosed, parentEnabled, selectedParent, feeRate, savePending, broadcastReveal,
+  ]);
+
+  const handleResume = useCallback(async () => {
+    if (!pending) return;
+    setError(null);
+    try {
+      setCommitTxid(pending.commitTxid);
+      setStep("awaiting-commit");
+      await waitForConfirmation(pending.commitTxid, setWaitTick);
+      await broadcastReveal(pending.revealPsbtBase64, pending.parentUsed, pending.commitTxid);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Resume failed";
+      setError(message);
+      setStep("error");
+      toast(message, "error");
+    }
+  }, [pending, broadcastReveal]);
+
+  const busy = step !== "idle" && step !== "complete" && step !== "error";
+  const blocksRemaining = blockHeight !== null ? Math.max(0, MINT_END_BLOCK - blockHeight) : null;
+
+  if (!connected) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="WALL OF ENTROPY : MINT" subtitle="DELEGATE EDITIONS / OPEN UNTIL BLOCK 1,000,000" />
+        <Stepper steps={MINT_STEPS} current={0} />
+        <EmptyState
+          title="WALLET NOT CONNECTED"
+          hint="Connect Xverse or Unisat to mint a delegate edition of the Wall of Entropy."
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="WALL OF ENTROPY : MINT"
+        subtitle="DELEGATE EDITIONS OF THE 10x10 WALL / OPEN EDITION UNTIL BLOCK 1,000,000"
+        actions={
+          blocksRemaining !== null ? (
+            <Badge tone={blocksRemaining < 1000 ? "danger" : "dim"}>
+              {blocksRemaining.toLocaleString()} BLOCKS LEFT
+            </Badge>
+          ) : null
+        }
+      />
+
+      <Stepper steps={MINT_STEPS} current={currentStep} />
+
+      <StatBar>
+        <Stat label="PRICE" value={`${formatSats(MINT_PRICE_SATS)} SATS`} />
+        <Stat label="POSTAGE" value={`${formatSats(MINT_POSTAGE_SATS)} SATS`} />
+        <Stat label="MINER FEES" value="PAID BY MINTER" tone="dim" hint={`${feeRate} sat/vB`} />
+        <Stat label="MINT ENDS" value={`BLOCK ${MINT_END_BLOCK.toLocaleString()}`} />
+      </StatBar>
+
+      {!configured && (
+        <Panel tone="danger">
+          <span className="text-crt-error">
+            MINT NOT CONFIGURED: INSCRIBE THE WALL FIRST AND SET NEXT_PUBLIC_WALL_DELEGATE_INSCRIPTION_ID.
+          </span>
+        </Panel>
+      )}
+      {mintClosed && (
+        <Panel tone="danger">
+          <span className="text-crt-error">MINT CLOSED: BLOCK {MINT_END_BLOCK.toLocaleString()} REACHED.</span>
+        </Panel>
+      )}
+
+      {pending && step === "idle" && (
+        <Panel title="PENDING MINT" tone="warning">
+          <div className="text-crt-dim mb-2">
+            COMMIT {pending.commitTxid.slice(0, 12)}...
+          </div>
+          <div className="flex gap-2">
+            <Button variant="primary" size="sm" onClick={handleResume}>RESUME REVEAL</Button>
+            <Button variant="ghost" size="sm" onClick={() => savePending(null)}>DISCARD</Button>
+          </div>
+        </Panel>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+        {/* Parent picker */}
+        <Panel
+          title="1 / PARENT (OPTIONAL)"
+          right={
+            <label className="flex items-center gap-2 text-crt cursor-pointer">
+              <input
+                type="checkbox"
+                checked={parentEnabled}
+                onChange={(e) => {
+                  setParentEnabled(e.target.checked);
+                  if (!e.target.checked) setSelectedParent(null);
+                }}
+              />
+              ENABLE
+            </label>
+          }
+        >
+          <p className="text-crt-dim text-[10px] mb-2 leading-relaxed">
+            YOUR PARENT IS SPENT AND RETURNED TO YOU IN THE SAME TRANSACTION (EXACT VALUE), ALONGSIDE THE NEW CHILD.
+            THIS MAKES THE MINT LARGER, SO FEES ARE HIGHER.
+          </p>
+
+          {parentEnabled ? (
+            <>
+              <input
+                value={parentQuery}
+                onChange={(e) => setParentQuery(e.target.value)}
+                placeholder="SEARCH BY #NUMBER OR INSCRIPTION ID"
+                aria-label="Search parent inscriptions"
+                className="w-full bg-transparent border border-crt-dim text-crt font-mono text-xs px-2 py-1.5 outline-none placeholder:text-crt-border mb-2"
+              />
+              {inscriptionsLoading ? (
+                <div className="space-y-1">
+                  <Skeleton className="h-12" />
+                  <Skeleton className="h-12" />
+                  <Skeleton className="h-12" />
+                </div>
+              ) : filteredParents.length === 0 ? (
+                <EmptyState title="NO INSCRIPTIONS FOUND" hint="Nothing in this wallet matches the search." />
+              ) : (
+                <>
+                <div className="flex items-center justify-between mb-1 text-[10px]">
+                  <span className="text-crt-dim">
+                    {Object.values(collectionMap).filter(Boolean).length} LAVA LAMPS DETECTED
+                  </span>
+                  <label className="flex items-center gap-1 text-crt-dim cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={showThumbnails}
+                      onChange={(e) => setShowThumbnails(e.target.checked)}
+                    />
+                    SHOW THUMBNAILS (MAX 12)
+                  </label>
+                </div>
+                <div className="max-h-64 overflow-y-auto ui-scroll space-y-1 pr-1">
+                  {filteredParents.map((insc, i) => {
+                    const listed = Boolean(getListingForInscription(insc.inscriptionId));
+                    const active = selectedParent?.inscriptionId === insc.inscriptionId;
+                    const inCollection = collectionMap[insc.inscriptionId];
+                    return (
+                      <button
+                        key={insc.inscriptionId}
+                        onClick={() => { if (!listed) void selectParent(insc); }}
+                        disabled={listed || inCollection === false}
+                        aria-pressed={active}
+                        className={`w-full flex items-center gap-2 text-left px-2 py-1 border transition-all ${
+                          listed || inCollection === false
+                            ? "border-crt-border/20 text-crt-border cursor-not-allowed"
+                            : active
+                              ? "border-crt text-crt bg-crt/10 cursor-pointer"
+                              : "border-crt-border/30 text-crt-dim hover:border-crt-dim hover:text-crt cursor-pointer"
+                        }`}
+                      >
+                        {showThumbnails && i < 12 ? (
+                          <span className="w-10 h-14 shrink-0 border border-crt-border/40 overflow-hidden bg-crt-bg">
+                            <iframe
+                              src={getInscriptionPreviewUrl(insc.inscriptionId)}
+                              title={`Preview ${insc.inscriptionId}`}
+                              loading="lazy"
+                              sandbox="allow-scripts allow-same-origin"
+                              className="w-full h-full pointer-events-none"
+                            />
+                          </span>
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="w-10 h-14 shrink-0 border border-crt-border/40 bg-crt-bg flex items-center justify-center text-crt text-lg"
+                          >
+                            &#9673;
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-crt-bright">#{insc.inscriptionNumber}</span>
+                          <span className="block text-crt-dim text-[10px] truncate">{insc.inscriptionId}</span>
+                          <span className="block text-crt-dim text-[10px]">{formatSats(insc.outputValue)} SATS</span>
+                        </span>
+                        {listed && <Badge tone="danger">LISTED</Badge>}
+                        {inCollection === false && <Badge tone="dim">NOT COLLECTION</Badge>}
+                        {inCollection === true && <Badge tone="ok">LAVA</Badge>}
+                        {active && !listed && <Badge tone="bright">PARENT</Badge>}
+                      </button>
+                    );
+                  })}
+                </div>
+                </>
+              )}
+            </>
+          ) : (
+            <div className="text-crt-dim text-[10px]">NO PARENT: A PLAIN DELEGATE EDITION.</div>
+          )}
+        </Panel>
+
+        {/* Selected parent preview */}
+        <div className="lg:sticky lg:top-16 lg:self-start">
+          <Panel title={selectedParent ? "SELECTED PARENT" : "PREVIEW"}>
+            {selectedParent ? (
+              <div className="space-y-2">
+                <div className="relative border border-crt-border aspect-[3/8] max-h-72 overflow-hidden bg-crt-bg">
+                  <iframe
+                    src={getInscriptionPreviewUrl(selectedParent.inscriptionId)}
+                    title={`Selected parent ${selectedParent.inscriptionId}`}
+                    sandbox="allow-scripts allow-same-origin"
+                    onLoad={() => { setPreviewLoaded(true); setPreviewTimedOut(false); }}
+                    className="w-full h-full"
+                  />
+                  {!previewLoaded && !previewTimedOut && (
+                    <div className="absolute inset-0 flex items-center justify-center bg-crt-bg/80">
+                      <span className="text-crt-dim text-[10px] animate-pulse">LOADING PREVIEW...</span>
+                    </div>
+                  )}
+                  {previewTimedOut && !previewLoaded && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-crt-bg/90 p-2 text-center">
+                      <span className="text-crt-dim text-[10px]">PREVIEW SLOW OR UNAVAILABLE</span>
+                      <a
+                        href={`https://ordinals.com/inscription/${selectedParent.inscriptionId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-crt-bright text-[10px] underline"
+                      >
+                        OPEN ON ORDINALS.COM
+                      </a>
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-crt-bright">#{selectedParent.inscriptionNumber}</span>
+                  <CopyButton value={selectedParent.inscriptionId} label="COPY ID" />
+                </div>
+                <div className="text-crt-dim text-[10px] break-all">{selectedParent.inscriptionId}</div>
+                <div className="text-crt-dim text-[10px]">
+                  {formatSats(selectedParent.outputValue)} SATS / RETURNED TO YOU AT OUTPUT 0
+                </div>
+                <Badge tone="ok">PARENT PRESERVED</Badge>
+              </div>
+            ) : (
+              <div className="text-crt-dim text-[10px] leading-relaxed">
+                ENABLE THE PARENT OPTION AND PICK A LAMP TO SEE ITS LIVE PREVIEW HERE.
+              </div>
+            )}
+          </Panel>
+        </div>
+      </div>
+
+      {/* Review */}
+      <Panel title="2 / REVIEW">
+        <dl className="space-y-1 mb-3">
+          <div className="flex justify-between gap-2">
+            <dt className="text-crt-dim">DELEGATE TARGET</dt>
+            <dd className="text-right break-all">
+              {WALL_DELEGATE_INSCRIPTION_ID ? truncateInscriptionId(WALL_DELEGATE_INSCRIPTION_ID) : "NOT SET"}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="text-crt-dim">PARENT</dt>
+            <dd className="flex items-center gap-2">
+              {parentEnabled && selectedParent ? `#${selectedParent.inscriptionNumber}` : "NONE"}
+              {parentEnabled && selectedParent && <Badge tone="ok">VERIFIED LAVA</Badge>}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="text-crt-dim">METADATA</dt>
+            <dd>{MINT_COLLECTION_NAME} / EDITION (RESERVED AT MINT)</dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="text-crt-dim">YOU PAY</dt>
+            <dd>{formatSats(MINT_PRICE_SATS + MINT_POSTAGE_SATS)} SATS + MINER FEES</dd>
+          </div>
+        </dl>
+
+        {/* What happens */}
+        <div className="border border-crt-border/40 p-2 mb-3 space-y-1 text-[10px]">
+          <div className="text-crt-dim mb-1">WHAT HAPPENS WHEN YOU MINT</div>
+          {parentEnabled && selectedParent && (
+            <div className="flex justify-between gap-2">
+              <span className="text-crt-dim">OUTPUT 0</span>
+              <span className="text-green-500">YOUR PARENT LAMP RETURNS TO YOU ({formatSats(selectedParent.outputValue)} SATS)</span>
+            </div>
+          )}
+          <div className="flex justify-between gap-2">
+            <span className="text-crt-dim">OUTPUT {parentEnabled && selectedParent ? 1 : 0}</span>
+            <span>{formatSats(MINT_POSTAGE_SATS)} SATS / NEW CHILD AT {truncateInscriptionId(ordinalsAddress ?? "")}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-crt-dim">OUTPUT {parentEnabled && selectedParent ? 2 : 1}</span>
+            <span>{formatSats(MINT_PRICE_SATS)} SATS / ARTIST</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-crt-dim">MINER FEES</span>
+            <span className="text-crt-dim">FROM YOUR WALLET UTXOS AT {feeRate} SAT/VB</span>
+          </div>
+          {feeInfo && (
+            <div className="flex justify-between gap-2 border-t border-crt-border/30 pt-1">
+              <span className="text-crt-dim">ACTUAL FEES</span>
+              <span>COMMIT {formatSats(feeInfo.commit)} + REVEAL {formatSats(feeInfo.reveal)} SATS</span>
+            </div>
+          )}
+        </div>
+
+        <Button
+          variant="primary"
+          onClick={handleMint}
+          disabled={!configured || mintClosed || busy || (parentEnabled && !selectedParent)}
+        >
+          {busy ? STEP_LABELS[step] : "MINT WALL OF ENTROPY"}
+        </Button>
+
+        <div aria-live="polite" className="mt-2">
+          {busy && (
+            <div className="space-y-1">
+              <Loader text={STEP_LABELS[step]} variant="cursor" />
+              {step === "awaiting-commit" && (
+                <div className="text-crt-dim text-[10px]">
+                  COMMIT CONFIRMATION CHECK {waitTick + 1}/60 (ABOUT 10 MIN MAX)
+                </div>
+              )}
+            </div>
+          )}
+          {step === "error" && <div className="text-crt-error">ERROR: {error}</div>}
+          {step === "complete" && revealTxid && (
+            <div className="text-green-500 space-y-1">
+              <div>MINT COMPLETE!</div>
+              <div className="flex items-center gap-2">
+                <span>REVEAL {revealTxid.slice(0, 16)}...</span>
+                <a href={`https://mempool.space/tx/${revealTxid}`} target="_blank" rel="noopener noreferrer" className="text-crt-bright">
+                  [MEMPOOL]
+                </a>
+              </div>
+            </div>
+          )}
+          {commitTxid && step !== "complete" && (
+            <div className="text-crt-dim text-[10px]">
+              COMMIT: {commitTxid.slice(0, 16)}...{" "}
+              <a href={`https://mempool.space/tx/${commitTxid}`} target="_blank" rel="noopener noreferrer" className="text-crt">
+                [MEMPOOL]
+              </a>
+            </div>
+          )}
+        </div>
+      </Panel>
+
+      <div className="border border-crt-border/50 p-2 text-[10px] text-crt-dim leading-relaxed">
+        DELEGATE EDITIONS SHARE THE WALL INSCRIPTION&apos;S CONTENT. EACH EDITION IS UNIQUE BY ITS INSCRIPTION ID AND
+        METADATA NUMBER. THE MINTED INSCRIPTION IS SENT TO YOUR ORDINALS ADDRESS. KEEP YOUR WALLET SEED SAFE.
+      </div>
+    </div>
+  );
+}

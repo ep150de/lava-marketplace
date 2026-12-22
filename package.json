@@ -18,7 +18,8 @@
     "nostr-tools": "^2.23.3",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "sats-connect": "^4.2.1"
+    "sats-connect": "^4.2.1",
+    "shamir-mnemonic-ts": "^1.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -28,6 +29,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
     "tailwindcss": "^4",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }

@@ -9,7 +9,10 @@ import config from "../../../marketplace.config";
 const PUBLIC_NAV_ITEMS = [
   { href: "/", label: "GALLERY", key: "gallery" },
   { href: "/my-listings", label: "MY LAMPS", key: "my-listings" },
-  { href: "/trust-fund", label: "TRUST FUND", key: "trust-fund" },
+  { href: "/time-locks", label: "TIME LOCKS", key: "time-locks" },
+  { href: "/vault", label: "VAULT", key: "vault" },
+  { href: "/entropy", label: "ENTROPY", key: "entropy" },
+  { href: "/mint", label: "MINT", key: "mint" },
   { href: "/activity", label: "ACTIVITY", key: "activity" },
   { href: "/about", label: "ABOUT", key: "about" },
 ];
@@ -40,7 +43,7 @@ export default function Nav({ className = "" }: NavProps) {
 
   return (
     <nav className={`font-mono ${className}`}>
-      <div className="border-y border-crt-dim py-1.5 px-3 flex items-center justify-center gap-1 sm:gap-2 flex-wrap">
+      <div className="sticky top-0 z-40 border-y border-crt-dim bg-crt-bg/95 backdrop-blur-sm py-1.5 px-3 flex items-center justify-center gap-1 sm:gap-2 flex-wrap">
         {navItems.map((item, idx) => {
           const isActive =
             item.href === "/"

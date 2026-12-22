@@ -1,4 +1,5 @@
 import indexer, { type InscriptionData } from "./indexer";
+import { getParentIdsFromChain } from "./chain-parents";
 import config from "../../../marketplace.config";
 
 /**
@@ -249,9 +250,21 @@ export async function fetchInscriptionSummariesBatch(ids: string[]): Promise<Ins
         });
       }
     } catch {
-      // If batch fails, fall back to recursive batch call with smaller batches
-      const partial = await fetchInscriptionSummariesBatch(batch);
-      summaries.push(...partial);
+      // Batch failed: fall back to individual fetches on the stable endpoint.
+      for (const id of batch) {
+        const info = await fetchInscriptionInfo(id);
+        if (info) {
+          summaries.push({
+            id: info.id,
+            number: info.number,
+            output: info.output,
+            timestamp: info.timestamp,
+            contentType: info.content_type,
+            parents: info.parents || [],
+            children: info.children || [],
+          });
+        }
+      }
     }
   }
 
@@ -318,7 +331,7 @@ export async function isCollectionInscription(
   try {
     const parents = preFetchedParents !== undefined
       ? preFetchedParents
-      : await fetchParentIds(inscription.inscriptionId).then((result) => result.ids);
+      : await getParentIdsFromChain(inscription.inscriptionId);
 
     if (!parents || parents.length === 0) return false;
 

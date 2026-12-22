@@ -42,7 +42,7 @@ export default function InscriptionCard({
         {/* Hover overlay */}
         <div className="absolute inset-0 bg-crt-bg/60 opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-center">
           <span className="text-crt text-sm font-mono text-glow">
-            {isListed ? "[ VIEW LISTING ]" : isOwned ? "[ LIST FOR SALE ]" : "[ VIEW ]"}
+            {isListed ? "[ VIEW LISTING ]" : "[ VIEW ]"}
           </span>
         </div>
       </div>

@@ -1,14 +1,14 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { Button, Input, Modal } from "@/components/crt";
 import { useCreateTimelock, type CreateTimelockState } from "@/hooks/useCreateTimelock";
 import { useInscriptions } from "@/hooks/useInscriptions";
 import { useFeeRate } from "@/hooks/useFeeRate";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { formatBtc, formatSats, truncateInscriptionId } from "@/utils/format";
-import { locktimeFromDate, isBlockHeightLocktime, formatLocktime } from "@/lib/psbt/timelock-script";
-import { MIN_FEE_RATE, TIMELOCK_MIN_OUTPUT_VALUE, TIMELOCK_THRESHOLD } from "@/utils/constants";
+import { locktimeFromDate, isBlockHeightLocktime, formatLocktime, MAX_LOCKTIME_DATE } from "@/lib/psbt/timelock-script";
+import { MIN_FEE_RATE, TIMELOCK_MIN_OUTPUT_VALUE, TIMELOCK_THRESHOLD, TIMELOCK_MAX_LOCKTIME } from "@/utils/constants";
 import type { InscriptionData } from "@/lib/ordinals";
 
 type LockMode = "inscription" | "sats";
@@ -46,6 +46,7 @@ export default function TimelockForm({
   // Fee rate
   const [selectedPreset, setSelectedPreset] = useState<FeePreset>("economy");
   const [customFeeInput, setCustomFeeInput] = useState("");
+  const [longLockAck, setLongLockAck] = useState(false);
 
   // Hooks
   const { step, error, txid, timelockAddress, createTimelock, reset } = useCreateTimelock();
@@ -87,6 +88,8 @@ export default function TimelockForm({
         if (isNaN(date.getTime())) return null;
         // Must be in the future
         if (date.getTime() <= Date.now()) return null;
+        // Must fit Bitcoin's 32-bit nLockTime
+        if (Math.floor(date.getTime() / 1000) > TIMELOCK_MAX_LOCKTIME) return null;
         return locktimeFromDate(date);
       } catch {
         return null;
@@ -108,6 +111,9 @@ export default function TimelockForm({
       const date = new Date(dateInput);
       if (isNaN(date.getTime())) return "Invalid date";
       if (date.getTime() <= Date.now()) return "Date must be in the future";
+      if (Math.floor(date.getTime() / 1000) > TIMELOCK_MAX_LOCKTIME) {
+        return `Beyond Bitcoin's 32-bit locktime limit (${MAX_LOCKTIME_DATE.toISOString().slice(0, 10)})`;
+      }
       return null;
     } else {
       if (!blockHeightInput) return null;
@@ -128,14 +134,29 @@ export default function TimelockForm({
     return null;
   }, [lockMode, satsInput, satsAmount]);
 
+  // Long-lock detection: > 10 years from now (computed in an effect to stay render-pure)
+  const [isLongLock, setIsLongLock] = useState(false);
+  useEffect(() => {
+    if (!computedLocktime) { setIsLongLock(false); return; }
+    if (isBlockHeightLocktime(computedLocktime)) {
+      const remainingBlocks = computedLocktime - (blockHeight ?? 0);
+      setIsLongLock(remainingBlocks > 10 * 52_560); // ~10 years of 10-min blocks
+      return;
+    }
+    setIsLongLock(
+      computedLocktime - Math.floor(Date.now() / 1000) > 10 * 365 * 86_400
+    );
+  }, [computedLocktime, blockHeight]);
+
   // Can submit?
   const canSubmit = useMemo(() => {
     if (!computedLocktime) return false;
     if (!effectiveFeeRate || effectiveFeeRate < MIN_FEE_RATE || feeError) return false;
     if (lockMode === "inscription" && !selectedInscription) return false;
     if (lockMode === "sats" && (satsAmount < TIMELOCK_MIN_OUTPUT_VALUE || satsError)) return false;
+    if (isLongLock && !longLockAck) return false;
     return true;
-  }, [computedLocktime, effectiveFeeRate, feeError, lockMode, selectedInscription, satsAmount, satsError]);
+  }, [computedLocktime, effectiveFeeRate, feeError, lockMode, selectedInscription, satsAmount, satsError, isLongLock, longLockAck]);
 
   const handleSubmit = async () => {
     if (!canSubmit || !computedLocktime || !effectiveFeeRate) return;
@@ -160,6 +181,7 @@ export default function TimelockForm({
     setLabelInput("");
     setSelectedPreset("economy");
     setCustomFeeInput("");
+    setLongLockAck(false);
     onClose();
     if (step === "complete") onComplete?.();
   };
@@ -307,6 +329,7 @@ export default function TimelockForm({
                     value={dateInput}
                     onChange={(e) => setDateInput(e.target.value)}
                     min={minDate}
+                    max={MAX_LOCKTIME_DATE.toISOString().slice(0, 16)}
                     className="flex-1 bg-transparent text-crt font-mono text-sm px-2 py-1.5 outline-none [color-scheme:dark]"
                   />
                 </div>
@@ -436,11 +459,42 @@ export default function TimelockForm({
             )}
 
             {/* Warning */}
-            <div className="border border-crt-border/50 p-2 text-[10px] text-crt-dim font-mono">
-              WARNING: ONCE LOCKED, FUNDS CANNOT BE SPENT UNTIL THE TIMELOCK
-              EXPIRES. THIS IS ENFORCED BY THE BITCOIN PROTOCOL AND IS
-              IRREVERSIBLE. VERIFY ALL DETAILS BEFORE SIGNING.
+            <div className="border border-crt-border/50 p-2 text-[10px] text-crt-dim font-mono space-y-1">
+              <div>
+                WARNING: ONCE LOCKED, FUNDS CANNOT BE SPENT UNTIL THE TIMELOCK
+                EXPIRES. THIS IS ENFORCED BY THE BITCOIN PROTOCOL AND IS
+                IRREVERSIBLE. VERIFY ALL DETAILS BEFORE SIGNING.
+              </div>
+              <div>
+                IF YOU LOSE THE ORDINALS KEY, THE FUNDS ARE LOST FOREVER — THERE
+                IS NO SECOND RECOVERY PATH. EXPORT THE RECOVERY KIT AND KEEP IT
+                WITH YOUR SEED BACKUP. UNLOCKING LATER REQUIRES A WALLET THAT
+                STILL SUPPORTS TAPSCRIPT SCRIPT-PATH SIGNING.
+              </div>
             </div>
+
+            {isLongLock && (
+              <div className="border border-crt-error p-2 text-[10px] font-mono text-crt-error space-y-2">
+                <div>LONG LOCK WARNING (&gt; 10 YEARS)</div>
+                <div className="text-crt-dim">
+                  KNOWN RISKS: (1) WALLET SOFTWARE MAY STOP SUPPORTING TAPSCRIPT
+                  SIGNING. (2) BITCOIN nLockTime IS A 32-BIT VALUE AND CANNOT
+                  REPRESENT DATES AFTER {MAX_LOCKTIME_DATE.toISOString().slice(0, 10)}.
+                  (3) THE OWNER KEY CANNOT BE ROTATED WHILE LOCKED. (4) IF THE KEY
+                  IS COMPROMISED, AN ATTACKER CAN SPEND THE MOMENT THE LOCK EXPIRES.
+                  TEST YOUR RECOVERY PATH LONG BEFORE THE UNLOCK DATE.
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer text-crt">
+                  <input
+                    type="checkbox"
+                    checked={longLockAck}
+                    onChange={(e) => setLongLockAck(e.target.checked)}
+                    className="accent-current"
+                  />
+                  I UNDERSTAND THE LONG-TERM RECOVERY RISKS
+                </label>
+              </div>
+            )}
 
             {/* Actions */}
             <div className="flex justify-end gap-2">

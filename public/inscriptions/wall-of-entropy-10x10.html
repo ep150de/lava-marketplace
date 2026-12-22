@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Wall of Entropy</title>
+<style>
+  :root { --blob-fill: #d98807; }
+  * { box-sizing: border-box; }
+
+  body {
+    background: #745906;
+    min-height: 100vh;
+    transition: background-color 1s ease;
+    overflow: hidden;
+    margin: 0;
+    color: #ffb000;
+    font-family: "Courier New", monospace;
+  }
+
+  /* ---------- wall grid ---------- */
+  #wall {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 10), 1fr);
+    grid-template-rows: repeat(var(--rows, 10), 1fr);
+    overflow: hidden;
+  }
+  .lamp-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 0;
+  }
+  .wall.paused .blob { animation-play-state: paused; }
+
+  /* ---------- original lamp (from the inscription, class names kept) ---------- */
+  .lava-lamp {
+    --height: 400;
+    --width: 150;
+    height: calc(var(--height) * 1px);
+    width: calc(var(--width) * 1px);
+    position: relative;
+    transform: scale(var(--scale, 1));
+    flex: none;
+  }
+
+  .lava-lamp:after {
+    content: '';
+    height: 500px;
+    width: 500px;
+    position: absolute;
+    background: radial-gradient(circle at 50% 50%, var(--blob-fill) 15%, transparent 60%);
+    top: 45%;
+    left: 50%;
+    z-index: 4;
+    transform: translate(-50%, -50%);
+    filter: blur(10px);
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  .lava-lamp:before {
+    content: '';
+    height: 25%;
+    width: 300%;
+    border-radius: 100%;
+    background: radial-gradient(ellipse at 50% 50%, var(--blob-fill) 15%, transparent 60%);
+    position: absolute;
+    top: 85%;
+    left: 50%;
+    transform: translate(-50%, 0);
+    opacity: 0.5;
+    filter: blur(10px);
+    pointer-events: none;
+  }
+
+  .lava-lamp__main {
+    border-radius: 50% 50% 50% 50%/60% 60% 40% 40%;
+    width: 100%;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+    z-index: 2;
+  }
+
+  .lava-lamp__main:after,
+  .lava-lamp__main:before {
+    background: #000000;
+    content: '';
+    height: 12%;
+    left: 0;
+    position: absolute;
+    width: 100%;
+    z-index: 3;
+  }
+
+  .lava-lamp__main:after { top: 0; }
+
+  .lava-lamp__main:before {
+    bottom: 0;
+    height: 26%;
+  }
+
+  .lava-lamp__glass {
+    background: radial-gradient(circle at 50% 50%, #00ffee 15%, #0d3a82);
+    border-radius: 50%/10%;
+    overflow: hidden;
+    height: 70%;
+    left: 0;
+    position: absolute;
+    top: 10%;
+    width: 100%;
+    z-index: 2;
+  }
+
+  .lava-lamp__base {
+    height: 20%;
+    width: 100%;
+    position: absolute;
+    bottom: 0;
+    overflow: hidden;
+    border-radius: 0 0 50% 50%/0 0 35% 35%;
+  }
+
+  .lava-lamp__base:before {
+    content: '';
+    background: #000000;
+    border-radius: 50% 50% 50% 50%/60% 60% 40% 40%;
+    position: absolute;
+    top: -60%;
+    height: calc(var(--height) * 1px);
+    width: calc(var(--width) * 1px);
+  }
+
+  .lava-lamp__lava-wrap {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%/10%;
+    overflow: hidden;
+  }
+
+  .lava-lamp__lava {
+    border-radius: 50%/10%;
+    height: 100%;
+    overflow: hidden;
+    position: absolute;
+    width: 100%;
+  }
+
+  .lava-lamp__lava svg {
+    height: 280px;
+    width: 150px;
+  }
+
+  /* quality modes: the goo filter is the expensive part */
+  #wall.q-lamp .lava-lamp__lava-wrap { filter: url("#goo"); }
+  #wall.q-faithful .lava-lamp__lava { filter: url("#goo"); }
+  #wall.q-off .lava-lamp__lava-wrap,
+  #wall.q-off .lava-lamp__lava { filter: none; }
+
+  .blob {
+    -webkit-animation-delay: calc(var(--delay) * 1s);
+    animation-delay: calc(var(--delay) * 1s);
+    -webkit-animation-direction: var(--direction);
+    animation-direction: var(--direction);
+    -webkit-animation-duration: calc(var(--speed) * 1s);
+    animation-duration: calc(var(--speed) * 1s);
+    -webkit-animation-iteration-count: infinite;
+    animation-iteration-count: infinite;
+    -webkit-animation-name: blob;
+    animation-name: blob;
+    -webkit-animation-timing-function: linear;
+    animation-timing-function: linear;
+    fill: var(--blob-fill, #d98807);
+    transform-box: fill-box;
+  }
+
+  .blob--bottom,
+  .blob--top {
+    -webkit-animation: none;
+    animation: none;
+  }
+
+  .blob--top {
+    -webkit-animation: sway 20s infinite linear;
+    animation: sway 20s infinite linear;
+  }
+
+  @-webkit-keyframes sway { 50% { transform: translate(50%, 0); } }
+  @keyframes sway { 50% { transform: translate(50%, 0); } }
+
+  @-webkit-keyframes blob {
+    from { transform: skew(calc(var(--skewX) * 1deg), calc(var(--skewY) * 1deg)) translate(0, 0); }
+    to { transform: skew(calc(var(--skewX) * 1deg), calc(var(--skewY) * 1deg)) translate(0, calc((400 + (var(--height) * 2)) * -1px)); }
+  }
+  @keyframes blob {
+    from { transform: skew(calc(var(--skewX) * 1deg), calc(var(--skewY) * 1deg)) translate(0, 0); }
+    to { transform: skew(calc(var(--skewX) * 1deg), calc(var(--skewY) * 1deg)) translate(0, calc((400 + (var(--height) * 2)) * -1px)); }
+  }
+
+  /* ---------- menu ---------- */
+  #menuBtn {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    z-index: 20;
+    background: #0a0a00cc;
+    border: 1px solid #664400;
+    color: #ffb000;
+    font: 11px/1 "Courier New", monospace;
+    padding: 8px 10px;
+    letter-spacing: 1px;
+    cursor: pointer;
+  }
+  #menuBtn:hover { border-color: #ffb000; color: #ffcc00; }
+
+  #menu {
+    position: fixed;
+    top: 44px;
+    right: 10px;
+    z-index: 21;
+    width: 240px;
+    max-height: calc(100vh - 56px);
+    overflow-y: auto;
+    background: #0a0a00f2;
+    border: 1px solid #664400;
+    padding: 12px;
+    font: 11px/1.5 "Courier New", monospace;
+    display: none;
+    box-shadow: 0 0 24px #000;
+  }
+  #menu.open { display: block; }
+  #menu h1 {
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: #ffcc00;
+    border-bottom: 1px solid #664400;
+    padding-bottom: 6px;
+    margin: 0 0 8px;
+    font-weight: normal;
+  }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin: 6px 0; }
+  .row > span { color: #996600; }
+  .row select, .row input[type=number], .row input[type=color], .row button {
+    background: #120f00;
+    border: 1px solid #664400;
+    color: #ffb000;
+    font: 11px "Courier New", monospace;
+    padding: 3px 5px;
+    cursor: pointer;
+  }
+  .row input[type=number] { width: 52px; }
+  .row input[type=color] { width: 42px; height: 22px; padding: 0; }
+  .row select:focus, .row input:focus, .row button:focus { outline: 1px solid #ffb000; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  .btns button { flex: 1; min-width: 64px; }
+  .hint { color: #996600; font-size: 9px; margin-top: 8px; border-top: 1px solid #332200; padding-top: 6px; }
+</style>
+</head>
+<body>
+<div id="wall" class="wall q-lamp" aria-label="Wall of Entropy"></div>
+
+<button id="menuBtn" aria-label="Customize wall">[ MENU ]</button>
+
+<div id="menu" role="dialog" aria-label="Wall customization">
+  <h1>WALL OF ENTROPY</h1>
+  <div class="row"><span>ROWS</span><input id="rows" type="number" min="1" max="10" value="10"></div>
+  <div class="row"><span>COLUMNS</span><input id="cols" type="number" min="1" max="10" value="10"></div>
+  <div class="row"><span>COLOR</span>
+    <select id="palette">
+      <option value="collection">COLLECTION</option>
+      <option value="amber">MONO AMBER</option>
+      <option value="random">RANDOM</option>
+      <option value="single">SINGLE</option>
+      <option value="block">BLOCK HEIGHT</option>
+    </select>
+  </div>
+  <div class="row"><span>PICK</span><input id="singleColor" type="color" value="#ffb000"></div>
+  <div class="row"><span>GOO QUALITY</span>
+    <select id="quality">
+      <option value="lamp">PER LAMP</option>
+      <option value="faithful">FAITHFUL</option>
+      <option value="off">OFF (FAST)</option>
+    </select>
+  </div>
+  <div class="row"><span>BACKGROUND</span>
+    <select id="bgmode">
+      <option value="auto">AUTO (LOCAL TIME)</option>
+      <option value="day">DAY</option>
+      <option value="night">NIGHT</option>
+    </select>
+  </div>
+  <div class="row"><span>BLOCK</span><span id="blockLabel">--</span></div>
+  <div class="btns">
+    <button id="reseed">RESEED</button>
+    <button id="pause">PAUSE</button>
+    <button id="close">CLOSE</button>
+  </div>
+  <div class="hint">Click a lamp to reseed it. Press ` to toggle this menu.</div>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="goo">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="BLUR"></feGaussianBlur>
+      <feColorMatrix in="BLUR" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7" result="GOO"></feColorMatrix>
+      <feBlend in="SourceGraphic" in2="goo"></feBlend>
+    </filter>
+  </defs>
+</svg>
+
+<script>
+(function () {
+  "use strict";
+
+  var wall = document.getElementById("wall");
+  var menu = document.getElementById("menu");
+  var menuBtn = document.getElementById("menuBtn");
+  var blockLabel = document.getElementById("blockLabel");
+
+  var STORE_KEY = "wall-of-entropy-settings";
+  var COLORWAYS = [
+    ["Crimson", 350], ["Azure", 210], ["Gold", 45], ["Jade", 160],
+    ["Violet", 275], ["Coral", 10], ["Teal", 175], ["Amber", 38],
+    ["Rose", 335], ["Cobalt", 220], ["Lime", 90], ["Magenta", 300],
+    ["Ivory", 50], ["Onyx", 260], ["Sapphire", 230], ["Ruby", 345],
+    ["Emerald", 140], ["Topaz", 50], ["Pearl", 40], ["Obsidian", 280],
+    ["Turquoise", 180], ["Copper", 25], ["Mystery", 290]
+  ];
+  // blob counts per lava layer, exactly as in the original inscription
+  var LAYER_COUNTS = [3, 4, 2, 1];
+
+  var settings = {
+    rows: 10, cols: 10, palette: "collection", single: "#ffb000",
+    quality: "lamp", bg: "auto", paused: false
+  };
+  try {
+    var saved = localStorage.getItem(STORE_KEY);
+    if (saved) {
+      var o = JSON.parse(saved);
+      for (var k in settings) {
+        if (o && o[k] !== undefined) settings[k] = o[k];
+      }
+    }
+  } catch (e) { /* sandboxed iframe */ }
+
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) {}
+  }
+
+  // ---------- randomness (same approach as the original) ----------
+  function cryptoRand() {
+    var a = new Uint32Array(1);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(a);
+      return a[0] / 0xFFFFFFFF;
+    }
+    return Math.random();
+  }
+  function rand(min, max) { return min + cryptoRand() * (max - min); }
+
+  // ---------- original lamp markup ----------
+  function lampMarkup() {
+    var html = '<div class="lava-lamp"><div class="lava-lamp__main"><div class="lava-lamp__glass"><div class="lava-lamp__lava-wrap">';
+    for (var l = 0; l < LAYER_COUNTS.length; l++) {
+      html += '<div class="lava-lamp__lava"><svg>';
+      html += '<ellipse class="blob blob--top" cx="35" cy="0" rx="35" ry="10"></ellipse>';
+      html += '<ellipse class="blob blob--bottom" cx="75" cy="270" rx="75" ry="10"></ellipse>';
+      for (var b = 0; b < LAYER_COUNTS[l]; b++) {
+        html += '<circle class="blob" r="20" cx="75" cy="400"></circle>';
+      }
+      html += '</svg></div>';
+    }
+    html += '</div></div></div><div class="lava-lamp__base"></div></div>';
+    return html;
+  }
+
+  // ---------- original randomization routine ----------
+  function randomizeBlobs(root) {
+    var blobs = root.querySelectorAll(".lava-lamp .blob");
+    for (var i = 0; i < blobs.length; i++) {
+      var blob = blobs[i];
+      if (blob.classList.contains("blob--top") || blob.classList.contains("blob--bottom")) continue;
+
+      blob.style.setProperty("--skewX", Math.round(rand(-8, 8)));
+      blob.style.setProperty("--skewY", Math.round(rand(-8, 8)));
+      blob.style.setProperty("--height", Math.round(rand(24, 90)));
+      blob.style.setProperty("--speed", Math.round(rand(10, 60)));
+      blob.style.setProperty("--delay", Math.round(rand(-12, 6)));
+      blob.style.setProperty("--direction", cryptoRand() > 0.5 ? "alternate" : "alternate-reverse");
+
+      var tag = blob.tagName.toLowerCase();
+      if (tag === "circle") {
+        blob.setAttribute("r", Math.round(rand(10, 40)));
+        blob.setAttribute("cx", Math.round(rand(30, 130)));
+        blob.setAttribute("cy", Math.round(rand(380, 420)));
+      } else if (tag === "ellipse") {
+        blob.setAttribute("rx", Math.round(rand(20, 45)));
+        blob.setAttribute("ry", Math.round(rand(6, 18)));
+        blob.setAttribute("cx", Math.round(rand(20, 130)));
+        blob.setAttribute("cy", Math.round(rand(-30, 80)));
+      }
+    }
+  }
+
+  // ---------- colors ----------
+  function lampColor(i) {
+    switch (settings.palette) {
+      case "amber": return "hsl(38 72% 44%)";
+      case "single": return settings.single;
+      case "random": return "hsl(" + Math.floor(cryptoRand() * 360) + " 72% 50%)";
+      case "block": return null; // handled by the :root variable
+      default: return "hsl(" + COLORWAYS[i % COLORWAYS.length][1] + " 72% 50%)";
+    }
+  }
+
+  function applyPalette() {
+    var lamps = wall.querySelectorAll(".lava-lamp");
+    for (var i = 0; i < lamps.length; i++) {
+      var color = lampColor(i);
+      if (color) lamps[i].style.setProperty("--blob-fill", color);
+      else lamps[i].style.removeProperty("--blob-fill");
+    }
+  }
+
+  // ---------- block height color (original code, guarded) ----------
+  function colorFromBlockHeight(h) {
+    var s = String(h).trim();
+    var hash = 0;
+    for (var i = 0; i < s.length; i++) {
+      hash = ((hash << 5) - hash) + s.charCodeAt(i);
+      hash |= 0;
+    }
+    var hue = Math.abs(hash) % 360;
+    return "hsl(" + hue + " 72% 50%)";
+  }
+
+  var lastBlockHeight = null;
+  function fetchBlockHeightAndUpdate() {
+    if (settings.palette !== "block") return;
+    fetch("/r/blockheight", { cache: "no-store" }).then(function (res) {
+      if (!res.ok) throw new Error("no recursion");
+      return res.text();
+    }).then(function (text) {
+      text = (text || "").trim();
+      if (!text) return;
+      lastBlockHeight = text;
+      document.documentElement.style.setProperty("--blob-fill", colorFromBlockHeight(text));
+      blockLabel.textContent = "#" + text;
+    }).catch(function () {
+      blockLabel.textContent = "N/A";
+    });
+  }
+  setInterval(fetchBlockHeightAndUpdate, 10 * 60 * 1000);
+
+  // ---------- background (original day/night) ----------
+  function updateBackground() {
+    var hour = new Date().getHours();
+    var day = settings.bg === "day" || (settings.bg === "auto" && hour >= 6 && hour < 19);
+    document.body.style.backgroundColor = day ? "#DDDDDD" : "#222222";
+  }
+  setInterval(updateBackground, 60 * 1000);
+
+  // ---------- layout ----------
+  function applyScale() {
+    var cw = window.innerWidth / settings.cols;
+    var ch = window.innerHeight / settings.rows;
+    var scale = Math.min(cw / 150, ch / 400) * 0.92;
+    wall.style.setProperty("--scale", scale.toFixed(4));
+  }
+
+  function buildWall() {
+    wall.style.setProperty("--rows", settings.rows);
+    wall.style.setProperty("--cols", settings.cols);
+    var html = "";
+    for (var i = 0; i < settings.rows * settings.cols; i++) {
+      html += '<div class="lamp-cell">' + lampMarkup() + '</div>';
+    }
+    wall.innerHTML = html;
+    randomizeBlobs(wall);
+    applyPalette();
+    applyScale();
+  }
+
+  // click a lamp to reseed it, preserving the grid
+  wall.addEventListener("click", function (ev) {
+    var cell = ev.target.closest ? ev.target.closest(".lamp-cell") : null;
+    if (!cell) return;
+    cell.innerHTML = lampMarkup();
+    randomizeBlobs(cell);
+    applyPalette();
+  });
+
+  // ---------- menu wiring ----------
+  function toggleMenu(force) {
+    var open = force !== undefined ? force : !menu.classList.contains("open");
+    menu.classList.toggle("open", open);
+  }
+  menuBtn.addEventListener("click", function () { toggleMenu(); });
+  document.getElementById("close").addEventListener("click", function () { toggleMenu(false); });
+
+  function bind(id, key, after) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    if (el.type !== "color" && el.tagName !== "INPUT" || el.tagName === "SELECT") el.value = settings[key];
+    if (el.tagName === "INPUT" && el.type === "color") el.value = settings[key];
+    el.addEventListener(el.tagName === "SELECT" || el.type === "color" ? "change" : "input", function () {
+      settings[key] = el.value;
+      save();
+      if (after) after();
+    });
+  }
+
+  bind("rows", "rows", function () { settings.rows = +settings.rows || 10; buildWall(); });
+  bind("cols", "cols", function () { settings.cols = +settings.cols || 10; buildWall(); });
+  bind("palette", "palette", function () { applyPalette(); fetchBlockHeightAndUpdate(); });
+  bind("singleColor", "single", function () { applyPalette(); });
+  bind("quality", "quality", function () { wall.className = "wall q-" + settings.quality + (settings.paused ? " paused" : ""); });
+  bind("bgmode", "bg", function () { updateBackground(); });
+
+  document.getElementById("reseed").addEventListener("click", function () { buildWall(); });
+
+  var pauseBtn = document.getElementById("pause");
+  function applyPause() {
+    wall.classList.toggle("paused", settings.paused || document.hidden);
+    pauseBtn.textContent = settings.paused ? "RESUME" : "PAUSE";
+  }
+  pauseBtn.addEventListener("click", function () {
+    settings.paused = !settings.paused;
+    save();
+    applyPause();
+  });
+
+  document.addEventListener("visibilitychange", applyPause);
+
+  // backtick toggles the menu (original "secret UI" idea)
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "`") { e.preventDefault(); toggleMenu(); }
+    if (e.key === "Escape") toggleMenu(false);
+  });
+  document.addEventListener("click", function (e) {
+    if (!menu.classList.contains("open")) return;
+    if (menu.contains(e.target) || menuBtn.contains(e.target)) return;
+    toggleMenu(false);
+  });
+
+  // ---------- boot ----------
+  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) settings.paused = true;
+
+  wall.className = "wall q-" + settings.quality + (settings.paused ? " paused" : "");
+  document.getElementById("quality").value = settings.quality;
+  document.getElementById("palette").value = settings.palette;
+  document.getElementById("bgmode").value = settings.bg;
+  document.getElementById("rows").value = settings.rows;
+  document.getElementById("cols").value = settings.cols;
+  document.getElementById("singleColor").value = settings.single;
+  pauseBtn.textContent = settings.paused ? "RESUME" : "PAUSE";
+
+  buildWall();
+  updateBackground();
+  fetchBlockHeightAndUpdate();
+  window.addEventListener("resize", applyScale);
+})();
+</script>
+</body>
+</html>

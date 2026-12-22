@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { Button, Loader } from "@/components/crt";
+import { PageHeader } from "@/components/ui";
 import TimelockForm from "@/components/marketplace/TimelockForm";
 import TimelockCard from "@/components/marketplace/TimelockCard";
 import UnlockModal from "@/components/marketplace/UnlockModal";
@@ -9,13 +10,13 @@ import { useTimelocks } from "@/hooks/useTimelocks";
 import { useWallet } from "@/hooks/useWallet";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { isLocktimeExpired } from "@/lib/psbt/timelock-script";
-import { exportTimelocksBackup } from "@/lib/timelock/export";
+import { exportTimelocksBackup, exportTimelockRecoveryKit } from "@/lib/timelock/export";
 import { formatTimeAgo } from "@/utils/format";
 import type { TimelockRecord } from "@/lib/nostr/timelock-schema";
 
 type FilterMode = "all" | "locked" | "expired" | "unlocked";
 
-export default function TrustFundPage() {
+export default function TimeLocksPage() {
   const { connected, ordinalsAddress } = useWallet();
   const { blockHeight } = useMarketplaceContext();
   const { timelocks, loading, error, refetch, lastSynced } = useTimelocks();
@@ -78,6 +79,10 @@ export default function TrustFundPage() {
     exportTimelocksBackup(ordinalsAddress, timelocks);
   };
 
+  const handleExportRecovery = (timelock: TimelockRecord) => {
+    exportTimelockRecoveryKit(timelock);
+  };
+
   if (!connected) {
     return (
       <div className="space-y-4 font-mono text-center py-12">
@@ -102,13 +107,10 @@ export default function TrustFundPage() {
 
   return (
     <div className="space-y-4">
-      {/* Page header */}
-      <div className="border-b border-crt-dim pb-2 font-mono">
-        <div className="text-crt-bright text-sm">TRUST FUND</div>
-        <div className="text-crt-dim text-xs mt-1">
-          BITCOIN TIMELOCKS — LOCK INSCRIPTIONS OR SATS UNTIL A FUTURE DATE OR BLOCK HEIGHT
-        </div>
-      </div>
+      <PageHeader
+        title="TIME LOCKS"
+        subtitle="BITCOIN TIMELOCKS — LOCK INSCRIPTIONS OR SATS UNTIL A FUTURE DATE OR BLOCK HEIGHT"
+      />
 
       {/* Stats bar */}
       <div className="flex items-center justify-between font-mono text-xs">
@@ -147,7 +149,7 @@ export default function TrustFundPage() {
             onClick={handleExportBackup}
             disabled={timelocks.length === 0}
           >
-            EXPORT BACKUP
+            EXPORT RECOVERY KIT
           </Button>
           <Button variant="primary" size="sm" onClick={() => setCreateFormOpen(true)}>
             NEW TIMELOCK
@@ -157,9 +159,16 @@ export default function TrustFundPage() {
 
       {categorized.total > 0 && (
         <div className="text-crt-dim text-[10px] font-mono">
-          EXPORT BACKUP DOWNLOADS THE FULL TIMELOCK RECOVERY DATA NEEDED TO REBUILD AND UNLOCK YOUR TRUST FUND ENTRIES ON ANOTHER DEVICE.
+          EXPORT RECOVERY KIT DOWNLOADS EVERYTHING NEEDED TO REBUILD AND UNLOCK YOUR TIMELOCKS WITHOUT THIS WEBSITE (DESCRIPTOR, SCRIPT, CONTROL BLOCK + STEP-BY-STEP INSTRUCTIONS). KEEP IT WITH YOUR WALLET BACKUP.
         </div>
       )}
+
+      <div className="border border-crt-border/50 p-2 text-[10px] text-crt-dim font-mono">
+        LONGEVITY NOTICE: UNLOCKING ALWAYS REQUIRES YOUR ORDINALS PRIVATE KEY AND A
+        WALLET THAT CAN SIGN TAPSCRIPT SCRIPT-PATH SPENDS. THE RECOVERY KIT LETS
+        YOU DO IT WITHOUT THIS SITE, BUT IF THE KEY IS LOST THE FUNDS ARE LOST.
+        AVOID MULTI-DECADE LOCKS UNLESS YOU HAVE TESTED YOUR RECOVERY PATH.
+      </div>
 
       {/* Filter tabs */}
       {categorized.total > 0 && (
@@ -257,6 +266,7 @@ export default function TrustFundPage() {
               timelock={timelock}
               currentBlockHeight={blockHeight}
               onUnlock={handleUnlockClick}
+              onExportRecovery={handleExportRecovery}
             />
           ))}
         </div>

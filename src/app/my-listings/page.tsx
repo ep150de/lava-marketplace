@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { Button, Loader } from "@/components/crt";
+import { PageHeader } from "@/components/ui";
 import { InscriptionCard, ListingForm } from "@/components/marketplace";
 import { useInscriptions, type InscriptionScope } from "@/hooks/useInscriptions";
 import { useListings } from "@/hooks/useListings";
@@ -197,13 +198,10 @@ export default function MyListingsPage() {
 
   return (
     <div className="space-y-4">
-      {/* Page header */}
-      <div className="border-b border-crt-dim pb-2 font-mono">
-        <div className="text-crt-bright text-sm">MY ORDINALS</div>
-        <div className="text-crt-dim text-xs mt-1">
-          MANAGE YOUR LAVA LAMPS, OTHER INSCRIPTIONS, AND ACTIVE LISTINGS
-        </div>
-      </div>
+      <PageHeader
+        title="MY ORDINALS"
+        subtitle="MANAGE YOUR LAVA LAMPS, OTHER INSCRIPTIONS, AND ACTIVE LISTINGS"
+      />
 
       <div className="flex items-center gap-2 font-mono text-xs">
         <span className="text-crt-dim">MARKET:</span>
@@ -319,22 +317,27 @@ export default function MyListingsPage() {
                       inscriptionNumber={inscription.inscriptionNumber}
                       listing={listing}
                       isOwned={true}
-                      onClick={() => {
-                        if (listing) {
-                          router.push(`/item/${encodeURIComponent(inscription.inscriptionId)}`);
-                        } else {
-                          handleListClick(inscription);
-                        }
-                      }}
+                      onClick={() =>
+                        router.push(`/item/${encodeURIComponent(inscription.inscriptionId)}`)
+                      }
                     />
                     {!listing && (
-                      <div className="mt-1">
+                      <div className="mt-1 flex gap-1">
+                        <Button
+                          variant="ghost"
+                          onClick={() =>
+                            router.push(`/item/${encodeURIComponent(inscription.inscriptionId)}`)
+                          }
+                          className="flex-1 text-xs"
+                        >
+                          VIEW
+                        </Button>
                         <Button
                           variant="primary"
                           onClick={() => handleListClick(inscription)}
-                          className="w-full text-xs"
+                          className="flex-1 text-xs"
                         >
-                          LIST FOR SALE
+                          LIST
                         </Button>
                       </div>
                     )}

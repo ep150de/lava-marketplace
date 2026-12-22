@@ -166,10 +166,17 @@ export default function UnlockModal({
             </div>
 
             {/* Warning */}
-            <div className="border border-crt-border/50 p-2 text-[10px] text-crt-dim font-mono">
-              THIS WILL SPEND THE TIMELOCKED UTXO BACK TO YOUR{" "}
-              {timelock.mode === "inscription" ? "ORDINALS" : "PAYMENT"} ADDRESS.
-              VERIFY ALL DETAILS IN YOUR WALLET BEFORE SIGNING.
+            <div className="border border-crt-border/50 p-2 text-[10px] text-crt-dim font-mono space-y-1">
+              <div>
+                THIS WILL SPEND THE TIMELOCKED UTXO BACK TO YOUR{" "}
+                {timelock.mode === "inscription" ? "ORDINALS" : "PAYMENT"} ADDRESS.
+                VERIFY ALL DETAILS IN YOUR WALLET BEFORE SIGNING.
+              </div>
+              <div>
+                IF THE BROADCAST IS REJECTED AS NON-FINAL, WAIT AND RETRY: NODES
+                USE THE MEDIAN TIME PAST OF THE LAST 11 BLOCKS, WHICH CAN LAG
+                WALL CLOCK BY UP TO ~2 HOURS.
+              </div>
             </div>
 
             {/* Actions */}

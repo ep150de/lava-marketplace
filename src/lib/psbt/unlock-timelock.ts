@@ -282,7 +282,7 @@ export function finalizeTimelockInput(
  * Convert a witness stack to a script witness buffer.
  * This is the serialization format used in the transaction witness field.
  */
-function witnessStackToScriptWitness(witness: Buffer[]): Buffer {
+export function witnessStackToScriptWitness(witness: Buffer[]): Buffer {
   let totalLength = 1; // varint for number of items
 
   for (const item of witness) {

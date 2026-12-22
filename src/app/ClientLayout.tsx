@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { WalletProvider } from "@/context/WalletContext";
 import { MarketplaceProvider } from "@/context/MarketplaceContext";
 import { CRTScreen, StatusBar } from "@/components/crt";
+import { Toaster } from "@/components/ui";
 import { Header, Nav, Footer } from "@/components/layout";
 import { ConnectButton, WalletModal } from "@/components/wallet";
 import { useWalletContext } from "@/context/WalletContext";
@@ -61,6 +62,9 @@ function InnerLayout({ children }: { children: React.ReactNode }) {
           className="sticky bottom-0"
         />
       </div>
+
+      {/* Global notifications */}
+      <Toaster />
 
       {/* Wallet connection modal */}
       <WalletModal

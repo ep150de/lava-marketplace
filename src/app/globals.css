@@ -669,3 +669,33 @@ a:hover {
     animation: none;
   }
 }
+
+/* ============================================
+   UI PASS: focus, scrollbars, motion
+   ============================================ */
+
+:focus-visible {
+  outline: 2px solid var(--crt-bright);
+  outline-offset: 2px;
+}
+
+.ui-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.ui-scroll::-webkit-scrollbar-track {
+  background: var(--crt-bg);
+}
+.ui-scroll::-webkit-scrollbar-thumb {
+  background: var(--crt-border);
+  border: 1px solid var(--crt-bg);
+}
+.ui-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--crt-dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter {
+    animation: none;
+  }
+}

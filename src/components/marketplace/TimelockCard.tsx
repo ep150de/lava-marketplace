@@ -14,6 +14,7 @@ interface TimelockCardProps {
   timelock: TimelockRecord;
   currentBlockHeight: number | null;
   onUnlock: (timelock: TimelockRecord) => void;
+  onExportRecovery?: (timelock: TimelockRecord) => void;
 }
 
 type TimelockStatus = "LOCKED" | "EXPIRED" | "UNLOCKED";
@@ -22,6 +23,7 @@ export default function TimelockCard({
   timelock,
   currentBlockHeight,
   onUnlock,
+  onExportRecovery,
 }: TimelockCardProps) {
   const [countdown, setCountdown] = useState("");
 
@@ -167,18 +169,27 @@ export default function TimelockCard({
         )}
       </div>
 
-      {/* Unlock button */}
-      {status === "EXPIRED" && (
-        <div className="pt-1">
+      {/* Actions */}
+      <div className="pt-1 flex gap-2">
+        {status === "EXPIRED" && (
           <Button
             variant="primary"
             onClick={() => onUnlock(timelock)}
-            className="w-full"
+            className="flex-1"
           >
             UNLOCK FUNDS
           </Button>
-        </div>
-      )}
+        )}
+        {onExportRecovery && (
+          <Button
+            variant="ghost"
+            onClick={() => onExportRecovery(timelock)}
+            className="flex-1"
+          >
+            RECOVERY KIT
+          </Button>
+        )}
+      </div>
 
       {/* Locked indicator */}
       {status === "LOCKED" && (

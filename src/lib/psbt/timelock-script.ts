@@ -4,6 +4,7 @@ import {
   UNSPENDABLE_INTERNAL_KEY,
   LEAF_VERSION_TAPSCRIPT,
   TIMELOCK_THRESHOLD,
+  TIMELOCK_MAX_LOCKTIME,
 } from "@/utils/constants";
 
 // Initialize ECC library for bitcoinjs-lib
@@ -123,7 +124,33 @@ export function locktimeFromDate(date: Date): number {
       `This would be interpreted as a block height, not a timestamp.`
     );
   }
+  if (timestamp > TIMELOCK_MAX_LOCKTIME) {
+    throw new Error(
+      `Date is beyond Bitcoin's 32-bit nLockTime limit (${MAX_LOCKTIME_DATE.toISOString()}). ` +
+      `Choose an earlier unlock date.`
+    );
+  }
   return timestamp;
+}
+
+/** The latest date Bitcoin nLockTime can represent (uint32 unix timestamp). */
+export const MAX_LOCKTIME_DATE = new Date(TIMELOCK_MAX_LOCKTIME * 1000);
+
+/**
+ * Build a portable miniscript descriptor for the timelock.
+ * `after(n)` compiles to OP_CHECKLOCKTIMEVERIFY. This descriptor can be
+ * imported into Bitcoin Core, Liana, or any miniscript-aware wallet for
+ * recovery without this website.
+ */
+export function buildTimelockDescriptor(
+  locktime: number,
+  ownerXOnlyPubkey: Buffer | string
+): string {
+  const key =
+    typeof ownerXOnlyPubkey === "string"
+      ? ownerXOnlyPubkey
+      : ownerXOnlyPubkey.toString("hex");
+  return `tr(${UNSPENDABLE_INTERNAL_KEY},{and_v(v:after(${locktime}),pk(${key}))})`;
 }
 
 /**

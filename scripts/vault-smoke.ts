@@ -1,0 +1,190 @@
+/**
+ * Smoke test for vault primitives. Run: npx tsx scripts/vault-smoke.ts
+ */
+import { Buffer } from "buffer";
+import * as bitcoin from "bitcoinjs-lib";
+import {
+  addressType,
+  buildVaultScript,
+  commitmentFor,
+  generateVaultPreimage,
+} from "../src/lib/vault/vault-script";
+import { groupByUtxo } from "../src/lib/psbt/create-bulk-vault-transfer";
+import {
+  buildInscriptionEnvelope,
+  encodeCbor,
+  encodeInscriptionId,
+  finalizeMintReveal,
+} from "../src/lib/inscribe";
+import {
+  checkPqsbOpenings,
+  verifyPqsbVaultImport,
+} from "../src/lib/vault/pqsb";
+import {
+  combineVaultShares,
+  isValidVaultShare,
+  sharesBelongTogether,
+  splitVaultSecret,
+} from "../src/lib/vault/slip39";
+
+let failures = 0;
+function check(name: string, cond: boolean) {
+  console.log((cond ? "PASS" : "FAIL") + "  " + name);
+  if (!cond) failures++;
+}
+
+const preimage = generateVaultPreimage();
+const owner = Buffer.from(
+  "02e0d5f5bc4e0d3ea9b6e7a5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3a2918",
+  "hex"
+);
+const locktime = 1_800_000_000;
+
+// SIMPLE
+const simple = buildVaultScript({ mode: "simple", preimage });
+check("simple address is P2WSH", addressType(simple.address) === "p2wsh");
+check(
+  "simple output script matches address",
+  simple.outputScriptHex ===
+    Buffer.from(
+      bitcoin.address.toOutputScript(simple.address, bitcoin.networks.bitcoin)
+    ).toString("hex")
+);
+check(
+  "simple witness script hash is SHA256(script)",
+  simple.witnessScriptHash ===
+    Buffer.from(bitcoin.crypto.sha256(Buffer.from(simple.witnessScriptHex, "hex"))).toString("hex")
+);
+check(
+  "simple commitment matches preimage",
+  commitmentFor(preimage).toString("hex") === simple.preimageCommitmentHex
+);
+
+// STANDARD
+const standard = buildVaultScript({
+  mode: "standard",
+  preimage,
+  ownerPubkey: owner,
+  recoveryLocktime: locktime,
+});
+check("standard address is P2WSH", addressType(standard.address) === "p2wsh");
+check(
+  "standard script contains commitment",
+  standard.witnessScriptHex.includes(simple.preimageCommitmentHex)
+);
+check(
+  "standard script contains owner key",
+  standard.witnessScriptHex.includes(owner.toString("hex"))
+);
+check("standard descriptor uses after()", standard.descriptor.includes(`after(${locktime})`));
+
+// SLIP-39 3-of-5
+const secret = new Uint8Array(32);
+for (let i = 0; i < 32; i++) secret[i] = i * 7;
+const shares = splitVaultSecret(secret);
+check("5 shares produced", shares.length === 5);
+check("shares are 33 words", shares.every((s) => s.split(" ").length === 33));
+check("share validates individually", shares.every(isValidVaultShare));
+check("shares belong together", sharesBelongTogether([shares[0], shares[2], shares[4]]));
+const restored = combineVaultShares([shares[4], shares[0], shares[2]]);
+check(
+  "any 3 shares reconstruct",
+  Buffer.from(restored).toString("hex") === Buffer.from(secret).toString("hex")
+);
+let rejected2 = false;
+try {
+  combineVaultShares([shares[0], shares[1]]);
+} catch {
+  rejected2 = true;
+}
+check("2 shares rejected", rejected2);
+
+// PQSB import (import-only DEEP path)
+const pqsbScript = bitcoin.script.compile([
+  bitcoin.opcodes.OP_SHA256,
+  Buffer.from(bitcoin.crypto.sha256(Buffer.from("ab".repeat(32), "hex"))),
+  bitcoin.opcodes.OP_EQUAL,
+  bitcoin.opcodes.OP_DROP,
+  bitcoin.opcodes.OP_DUP,
+  bitcoin.opcodes.OP_HASH256,
+  bitcoin.opcodes.OP_DROP,
+  bitcoin.opcodes.OP_1,
+]);
+const pqsbPayment = bitcoin.payments.p2wsh({ redeem: { output: pqsbScript, network: bitcoin.networks.bitcoin } });
+const importOk = verifyPqsbVaultImport({ address: pqsbPayment.address!, witnessScriptHex: Buffer.from(pqsbScript).toString("hex") });
+check("pqsb import: script hash matches address", importOk.valid);
+const importBad = verifyPqsbVaultImport({ address: pqsbPayment.address!, witnessScriptHex: "deadbeef" });
+check("pqsb import: mismatch rejected", !importBad.valid);
+
+const pqPreimage = Buffer.from("11".repeat(32), "hex");
+const openScript = bitcoin.script.compile([
+  bitcoin.opcodes.OP_SHA256,
+  Buffer.from(bitcoin.crypto.sha256(pqPreimage)),
+  bitcoin.opcodes.OP_EQUAL,
+]);
+const goodOpenings = checkPqsbOpenings(Buffer.from(openScript).toString("hex"), [pqPreimage.toString("hex"), Buffer.from(openScript).toString("hex")]);
+check("pqsb openings: committed preimage accepted", goodOpenings.valid && goodOpenings.matchedCommitments === 1);
+const badOpenings = checkPqsbOpenings(Buffer.from(openScript).toString("hex"), ["22".repeat(32), Buffer.from(openScript).toString("hex")]);
+check("pqsb openings: uncommitted preimage rejected", !badOpenings.valid);
+
+// Inscription ID encoding (ord docs example)
+check(
+  "inscription id i0 encodes to reversed txid",
+  encodeInscriptionId("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fi0").toString("hex") ===
+    "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100"
+);
+check(
+  "inscription id i256 keeps 00 01",
+  encodeInscriptionId("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fi256").toString("hex") ===
+    "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201000001"
+);
+
+// CBOR metadata
+const cbor = encodeCbor({ collection: "Wall of Entropy", edition: 7 }).toString("hex");
+check(
+  "cbor metadata encoding",
+  cbor === "a26a636f6c6c656374696f6e6f57616c6c206f6620456e74726f70796765646974696f6e07"
+);
+
+// Envelope structure
+const delegateId = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fi0";
+const env = buildInscriptionEnvelope({ delegateInscriptionId: delegateId, metadata: { edition: 1 } });
+const envHex = env.toString("hex");
+check("envelope starts with OP_FALSE OP_IF push ord", envHex.startsWith("0063036f7264"));
+check("envelope ends with OP_ENDIF", envHex.endsWith("68"));
+check("envelope carries delegate tag 11", envHex.includes("010b20" + "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100"));
+check("envelope carries metadata tag 5", envHex.includes("0105"));
+
+// Reveal finalization: tapscript witness [script, controlBlock] with no signature
+const nums = Buffer.from("50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0", "hex");
+const commit = bitcoin.payments.p2tr({
+  internalPubkey: nums,
+  scriptTree: { output: env },
+  redeem: { output: env, redeemVersion: 0xc0 },
+  network: bitcoin.networks.bitcoin,
+});
+const controlBlock = Buffer.from(commit.witness![commit.witness!.length - 1]);
+const revealPsbt = new bitcoin.Psbt({ network: bitcoin.networks.bitcoin });
+revealPsbt.addInput({
+  hash: "00".repeat(32),
+  index: 0,
+  witnessUtxo: { script: Buffer.from(commit.output!), value: BigInt(1000) },
+  tapLeafScript: [{ leafVersion: 0xc0, script: env, controlBlock }],
+});
+revealPsbt.addOutput({ address: commit.address!, value: BigInt(500) });
+const rawReveal = finalizeMintReveal(revealPsbt.toBase64());
+check("reveal finalizes to a parseable tx", bitcoin.Transaction.fromHex(rawReveal).getId().length === 64);
+
+// Bulk vault grouping: a UTXO is never split
+const bulkGroups = groupByUtxo([
+  { inscriptionId: "a", txid: "t1", vout: 0, utxoValue: 1000, offset: 0 },
+  { inscriptionId: "b", txid: "t1", vout: 0, utxoValue: 1000, offset: 10 },
+  { inscriptionId: "c", txid: "t2", vout: 1, utxoValue: 2000, offset: 5 },
+]);
+check(
+  "bulk grouping keeps multiple inscriptions in one UTXO together",
+  bulkGroups.length === 2 && bulkGroups[0].inscriptions.length === 2
+);
+
+console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
+process.exit(failures === 0 ? 0 : 1);
