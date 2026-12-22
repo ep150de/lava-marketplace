@@ -241,7 +241,9 @@ export async function createMintPsbts(params: CreateMintParams): Promise<CreateM
         controlBlock,
       },
     ],
-    tapInternalKey: internalPubkey,
+    // Deliberately NO tapInternalKey: its presence makes wallets (Xverse)
+    // default to key-path signing with the tweaked key, which the tapscript
+    // CHECKSIG rejects. The leaf script already carries the owner pubkey.
   });
 
   // The commit input needs a script-path signature (untweaked key) unless
