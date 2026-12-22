@@ -325,6 +325,31 @@ export async function createMintPsbts(params: CreateMintParams): Promise<CreateM
 }
 
 /**
+ * Verify that the wallet signed the commit leaf with the expected x-only key.
+ * Xverse has no useTweakedSigner flag and may sign with the tweaked output key,
+ * which the tapscript CHECKSIG rejects.
+ */
+export function assertTapscriptSignatureKey(
+  signedPsbtBase64: string,
+  expectedXOnlyPubkeyHex: string
+): void {
+  const network = bitcoin.networks.bitcoin;
+  const psbt = bitcoin.Psbt.fromBase64(signedPsbtBase64, { network });
+  const sigs = psbt.data.inputs[0]?.tapScriptSig ?? [];
+  if (sigs.length === 0) {
+    throw new Error("No tapscript signature found on the commit input");
+  }
+  const expected = expectedXOnlyPubkeyHex.toLowerCase();
+  const used = sigs.map((s) => Buffer.from(s.pubkey).toString("hex").toLowerCase());
+  if (!used.includes(expected)) {
+    throw new Error(
+      `Your wallet signed with ${used[0].slice(0, 16)}... instead of your ordinals key. ` +
+        "It likely used the tweaked key, which the tapscript check rejects. Use Unisat or an offline signer for the reveal."
+    );
+  }
+}
+
+/**
  * Finalize the reveal: build the commit tapscript witness [script, controlBlock]
  * and finalize the optional parent input. Returns the raw transaction hex.
  */

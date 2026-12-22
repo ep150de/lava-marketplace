@@ -20,7 +20,7 @@ import { useListings } from "@/hooks/useListings";
 import { useFeeRate } from "@/hooks/useFeeRate";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { getInscriptionPreviewUrl, isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
-import { finalizeMintReveal, buildCommitRecoveryPsbt, buildKeyPathSweepPsbt, deriveCommitForEnvelope, finalizeCommitRecovery, finalizeKeyPathSweep, findParentForCommit, tapleafMerkleRoot, type MintParent } from "@/lib/inscribe";
+import { assertTapscriptSignatureKey, finalizeMintReveal, buildCommitRecoveryPsbt, buildKeyPathSweepPsbt, deriveCommitForEnvelope, finalizeCommitRecovery, finalizeKeyPathSweep, findParentForCommit, tapleafMerkleRoot, type MintParent } from "@/lib/inscribe";
 import { broadcastTxHex } from "@/lib/bitcoin/broadcast";
 import { finalizePsbt } from "@/lib/psbt/finalize";
 import {
@@ -315,6 +315,10 @@ export default function MintPage() {
           autoFinalize: false,
         });
         signedReveal = signed.signedPsbt;
+        assertTapscriptSignatureKey(
+          signedReveal,
+          params.ordinalsPublicKey.length === 66 ? params.ordinalsPublicKey.slice(2) : params.ordinalsPublicKey
+        );
       }
 
       setStep("broadcasting-reveal");
@@ -414,6 +418,10 @@ export default function MintPage() {
           autoFinalize: false,
         });
         signedReveal = signed.signedPsbt;
+        assertTapscriptSignatureKey(
+          signedReveal,
+          ordinalsPublicKey.length === 66 ? ordinalsPublicKey.slice(2) : ordinalsPublicKey
+        );
       }
 
       const pendingMint: PendingMint = {

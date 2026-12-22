@@ -12,6 +12,7 @@ import {
 import { groupByUtxo } from "../src/lib/psbt/create-bulk-vault-transfer";
 import { validateInscriptionTransfer } from "../src/lib/psbt/validate";
 import {
+  assertTapscriptSignatureKey,
   buildCommitRecoveryFromEnvelope,
   buildCommitRecoveryPsbt,
   buildKeyPathSweepPsbt,
@@ -187,6 +188,13 @@ revealPsbt.data.inputs[0].tapScriptSig = [
 const rawReveal = finalizeMintReveal(revealPsbt.toBase64());
 const parsedReveal = bitcoin.Transaction.fromHex(rawReveal);
 check("reveal finalizes to a parseable tx", parsedReveal.getId().length === 64);
+
+// Wallet-signature key guard
+let guardAccepts = false, guardRejects = false;
+try { assertTapscriptSignatureKey(revealPsbt.toBase64(), nums.toString("hex")); guardAccepts = true; } catch {}
+try { assertTapscriptSignatureKey(revealPsbt.toBase64(), "11".repeat(32)); } catch { guardRejects = true; }
+check("tapscript key guard accepts the owner key", guardAccepts);
+check("tapscript key guard rejects a different key", guardRejects);
 check(
   "reveal witness is [sig, script, controlBlock]",
   parsedReveal.ins[0].witness.length === 3 &&
