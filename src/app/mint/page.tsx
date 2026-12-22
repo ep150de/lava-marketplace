@@ -474,7 +474,7 @@ export default function MintPage() {
     }
   }, [
     adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey,
-    mintClosed, parentEnabled, selectedParent, feeRate, savePending, fastReveal,
+    mintClosed, parentEnabled, selectedParent, feeRate, savePending, fastReveal, compatMode,
   ]);
 
   const handleResume = useCallback(async () => {
