@@ -87,7 +87,8 @@ export default function Header({ className = "", compact = false }: HeaderProps)
 
       {/* Version / attribution line */}
       <div className="text-center text-crt-dim text-[10px] md:text-xs mt-1 font-mono">
-        {config.marketplace.name} v1.0 — by {config.collection.artist} — OPEN SOURCE
+        {config.marketplace.name} v1.1 · BUILD {process.env.NEXT_PUBLIC_BUILD_HASH ?? "dev"} — by{" "}
+        {config.collection.artist} — OPEN SOURCE
       </div>
     </header>
   );
