@@ -14,12 +14,14 @@ import { validateInscriptionTransfer } from "../src/lib/psbt/validate";
 import {
   buildCommitRecoveryFromEnvelope,
   buildCommitRecoveryPsbt,
+  buildKeyPathSweepPsbt,
   buildInscriptionEnvelope,
   deriveCommitForEnvelope,
   findParentForCommit,
   encodeCbor,
   encodeInscriptionId,
   finalizeCommitRecovery,
+  finalizeKeyPathSweep,
   finalizeMintReveal,
 } from "../src/lib/inscribe";
 import {
@@ -336,6 +338,25 @@ check("address type p2wpkh", addressType("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8
   check(
     "envelope recovery builds a sweep",
     envelopeRecovery.destinationValueSats > 0 && envelopeRecovery.destinationValueSats < 10822
+  );
+
+  // Key-path sweep (the route a wallet like Xverse may sign)
+  const keyPathSweep = await buildKeyPathSweepPsbt({
+    commitTxid,
+    ordinalsPublicKey: validOwner,
+    delegateInscriptionId: delegateId,
+    metadata: { collection: "Wall of Entropy" },
+    parentInscriptionId: candidateParent,
+    destinationAddress: derived.address,
+    feeRateSatVb: 2,
+    commitOutput: { scriptHex: derived.outputScriptHex, valueSats: 10822, address: derived.address },
+  });
+  const kpPsbt = bitcoin.Psbt.fromBase64(keyPathSweep.psbtBase64);
+  kpPsbt.data.inputs[0].tapKeySig = Buffer.alloc(64, 2);
+  const parsedKp = bitcoin.Transaction.fromHex(finalizeKeyPathSweep(kpPsbt.toBase64()));
+  check(
+    "key-path sweep finalizes to a one-item witness",
+    parsedKp.ins[0].witness.length === 1 && Buffer.from(parsedKp.ins[0].witness[0]).length === 64
   );
 
   console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);

@@ -20,7 +20,7 @@ import { useListings } from "@/hooks/useListings";
 import { useFeeRate } from "@/hooks/useFeeRate";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { getInscriptionPreviewUrl, isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
-import { createMintPsbts, finalizeMintReveal, buildCommitRecoveryPsbt, buildCommitRecoveryFromEnvelope, finalizeCommitRecovery, findParentForCommit, type MintParent } from "@/lib/inscribe";
+import { createMintPsbts, finalizeMintReveal, buildCommitRecoveryPsbt, buildKeyPathSweepPsbt, deriveCommitForEnvelope, finalizeCommitRecovery, finalizeKeyPathSweep, findParentForCommit, tapleafMerkleRoot, type MintParent } from "@/lib/inscribe";
 import { broadcastTxHex } from "@/lib/bitcoin/broadcast";
 import { finalizePsbt } from "@/lib/psbt/finalize";
 import {
@@ -137,7 +137,8 @@ export default function MintPage() {
   const [recoverCommitInput, setRecoverCommitInput] = useState("");
   const [recoverParentInput, setRecoverParentInput] = useState("");
   const [recoverStatus, setRecoverStatus] = useState<string | null>(null);
-  const [recoverPsbt, setRecoverPsbt] = useState<string | null>(null);
+  const [recoverMatch, setRecoverMatch] = useState<{ commitTxid: string; parentInscriptionId?: string } | null>(null);
+  const [signedRecoveryInput, setSignedRecoveryInput] = useState("");
   const [waitTick, setWaitTick] = useState(0);
   const [feeInfo, setFeeInfo] = useState<{ commit: number; reveal: number } | null>(null);
   const [fastReveal, setFastReveal] = useState(false);
@@ -506,10 +507,28 @@ export default function MintPage() {
     }
   }, [legacyPending, ordinalsAddress, feeRate]);
 
+  const applyRecoveryMatch = useCallback(async (commitTxid: string, parentInscriptionId?: string) => {
+    if (!ordinalsPublicKey || !ordinalsAddress) return;
+    const sweep = await buildKeyPathSweepPsbt({
+      commitTxid,
+      ordinalsPublicKey,
+      delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+      metadata: { collection: MINT_COLLECTION_NAME },
+      parentInscriptionId,
+      destinationAddress: ordinalsAddress,
+      feeRateSatVb: feeRate,
+    });
+    setRecoverMatch({ commitTxid, parentInscriptionId });
+    setRecoverStatus(
+      `MATCHED ${parentInscriptionId ? "PARENT " + truncateInscriptionId(parentInscriptionId) : "NO PARENT"}. ` +
+        `SWEEP ${formatSats(sweep.destinationValueSats)} SATS (FEE ${formatSats(sweep.minerFeeSats)}).`
+    );
+  }, [ordinalsPublicKey, ordinalsAddress, feeRate]);
+
   const handleScanParent = useCallback(async () => {
     if (!recoverCommitInput.trim() || !ordinalsPublicKey || !ordinalsAddress) return;
     setRecoverStatus("SCANNING CANDIDATES...");
-    setRecoverPsbt(null);
+    setRecoverMatch(null);
     try {
       const candidates = [
         ...inscriptions.map((i) => i.inscriptionId),
@@ -528,60 +547,120 @@ export default function MintPage() {
         );
         return;
       }
-      const built = await buildCommitRecoveryFromEnvelope({
-        commitTxid: recoverCommitInput.trim(),
-        ordinalsPublicKey,
-        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
-        metadata: { collection: MINT_COLLECTION_NAME },
-        parentInscriptionId: match.parentInscriptionId,
-        destinationAddress: ordinalsAddress,
-        feeRateSatVb: feeRate,
-      });
-      setRecoverPsbt(built.psbtBase64);
-      setRecoverStatus(
-        `MATCHED ${match.parentInscriptionId ? "PARENT " + truncateInscriptionId(match.parentInscriptionId) : "NO PARENT"} AFTER ${match.tried} TRIES. SWEEP ${formatSats(built.destinationValueSats)} SATS (FEE ${formatSats(built.minerFeeSats)}).`
-      );
+      await applyRecoveryMatch(recoverCommitInput.trim(), match.parentInscriptionId);
     } catch (err) {
       setRecoverStatus("ERROR: " + (err instanceof Error ? err.message : "scan failed"));
     }
-  }, [recoverCommitInput, ordinalsPublicKey, ordinalsAddress, inscriptions, feeRate]);
+  }, [recoverCommitInput, ordinalsPublicKey, ordinalsAddress, inscriptions, applyRecoveryMatch]);
 
   const handleTryParent = useCallback(async () => {
-    if (!recoverCommitInput.trim() || !ordinalsPublicKey || !ordinalsAddress) return;
+    if (!recoverCommitInput.trim()) return;
     setRecoverStatus("CHECKING PARENT...");
-    setRecoverPsbt(null);
+    setRecoverMatch(null);
     try {
-      const built = await buildCommitRecoveryFromEnvelope({
-        commitTxid: recoverCommitInput.trim(),
-        ordinalsPublicKey,
-        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
-        metadata: { collection: MINT_COLLECTION_NAME },
-        parentInscriptionId: recoverParentInput.trim() || undefined,
-        destinationAddress: ordinalsAddress,
-        feeRateSatVb: feeRate,
-      });
-      setRecoverPsbt(built.psbtBase64);
-      setRecoverStatus(
-        `MATCHED. SWEEP ${formatSats(built.destinationValueSats)} SATS (FEE ${formatSats(built.minerFeeSats)}).`
-      );
+      await applyRecoveryMatch(recoverCommitInput.trim(), recoverParentInput.trim() || undefined);
     } catch (err) {
       setRecoverStatus("ERROR: " + (err instanceof Error ? err.message : "no match"));
     }
-  }, [recoverCommitInput, recoverParentInput, ordinalsPublicKey, ordinalsAddress, feeRate]);
+  }, [recoverCommitInput, recoverParentInput, applyRecoveryMatch]);
 
-  const handleBroadcastRecovery = useCallback(async () => {
-    if (!recoverPsbt) return;
-    setRecoverStatus("BROADCASTING...");
+  const handleKeyPathSweep = useCallback(async () => {
+    if (!recoverMatch || !adapter || !ordinalsAddress || !ordinalsPublicKey) return;
+    setRecoverStatus("REQUESTING KEY-PATH SIGNATURE...");
     try {
-      const raw = finalizeCommitRecovery(recoverPsbt);
+      const built = await buildKeyPathSweepPsbt({
+        commitTxid: recoverMatch.commitTxid,
+        ordinalsPublicKey,
+        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+        metadata: { collection: MINT_COLLECTION_NAME },
+        parentInscriptionId: recoverMatch.parentInscriptionId,
+        destinationAddress: ordinalsAddress,
+        feeRateSatVb: feeRate,
+      });
+      const signed = await adapter.signPsbt({
+        psbt: built.psbtBase64,
+        signInputs: [{ address: ordinalsAddress, index: 0, useTweakedSigner: true }],
+        broadcast: false,
+        autoFinalize: true,
+      });
+      const raw = finalizeKeyPathSweep(signed.signedPsbt);
       const txid = await broadcastTxHex(raw);
       setRecoverStatus(`RECOVERED: ${txid}`);
-      setRecoverPsbt(null);
+      setRecoverMatch(null);
       toast("Commit recovered", "success");
     } catch (err) {
-      setRecoverStatus("ERROR: " + (err instanceof Error ? err.message : "broadcast failed"));
+      setRecoverStatus("ERROR: " + (err instanceof Error ? err.message : "wallet could not sign"));
     }
-  }, [recoverPsbt]);
+  }, [recoverMatch, adapter, ordinalsAddress, ordinalsPublicKey, feeRate]);
+
+  const handleExportRecoveryPackage = useCallback(async () => {
+    if (!recoverMatch || !ordinalsPublicKey) return;
+    try {
+      const derived = deriveCommitForEnvelope({
+        ordinalsPublicKey,
+        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+        metadata: { collection: MINT_COLLECTION_NAME },
+        parentInscriptionId: recoverMatch.parentInscriptionId,
+      });
+      const sweep = await buildKeyPathSweepPsbt({
+        commitTxid: recoverMatch.commitTxid,
+        ordinalsPublicKey,
+        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+        metadata: { collection: MINT_COLLECTION_NAME },
+        parentInscriptionId: recoverMatch.parentInscriptionId,
+        destinationAddress: ordinalsAddress!,
+        feeRateSatVb: feeRate,
+      });
+      const xonly = ordinalsPublicKey.length === 66 ? ordinalsPublicKey.slice(2) : ordinalsPublicKey;
+      const lines = [
+        "LAVA COMMIT RECOVERY PACKAGE",
+        "===========================",
+        "",
+        "COMMIT TXID:    " + recoverMatch.commitTxid,
+        "COMMIT ADDRESS: " + derived.address,
+        "OUTPUT SCRIPT:  " + derived.outputScriptHex,
+        "MERKLE ROOT:    " + tapleafMerkleRoot(derived.script).toString("hex"),
+        "TAPSCRIPT:      " + derived.script.toString("hex"),
+        "CONTROL BLOCK:  " + "",
+        "DESCRIPTOR HINT: tr(" + xonly + ",{" + derived.script.toString("hex") + "})",
+        "",
+        "KEY-PATH SWEEP PSBT (BASE64):",
+        sweep.psbtBase64,
+        "",
+        "HOW TO SIGN OFFLINE (your key never touches a connected device):",
+        "1. Import the PSBT into a signer that supports taproot key-path signing",
+        "   with a merkle root (hardware wallet or air-gapped Bitcoin Core).",
+        "2. The input carries tapInternalKey and tapMerkleRoot, so the signer can",
+        "   derive the tweaked key.",
+        "3. Paste the signed PSBT back into the mint page and broadcast it.",
+      ];
+      const blob = new Blob([lines.join("\n")], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `lava-commit-recovery-${recoverMatch.commitTxid.slice(0, 8)}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setRecoverStatus("RECOVERY PACKAGE EXPORTED.");
+    } catch (err) {
+      setRecoverStatus("ERROR: " + (err instanceof Error ? err.message : "export failed"));
+    }
+  }, [recoverMatch, ordinalsPublicKey, ordinalsAddress, feeRate]);
+
+  const handleImportSignedRecovery = useCallback(async () => {
+    if (!signedRecoveryInput.trim()) return;
+    setRecoverStatus("BROADCASTING...");
+    try {
+      const { txHex } = finalizePsbt(signedRecoveryInput.trim());
+      const txid = await broadcastTxHex(txHex);
+      setRecoverStatus(`RECOVERED: ${txid}`);
+      toast("Commit recovered", "success");
+    } catch (err) {
+      setRecoverStatus("ERROR: " + (err instanceof Error ? err.message : "invalid signed PSBT"));
+    }
+  }, [signedRecoveryInput]);
 
   const busy = step !== "idle" && step !== "complete" && step !== "error";
   const blocksRemaining = blockHeight !== null ? Math.max(0, MINT_END_BLOCK - blockHeight) : null;
@@ -740,10 +819,33 @@ export default function MintPage() {
             </Button>
           </div>
           {recoverStatus && <div className="text-crt text-[10px] break-all mb-2">{recoverStatus}</div>}
-          {recoverPsbt && (
-            <Button variant="primary" size="sm" onClick={handleBroadcastRecovery}>
-              BROADCAST RECOVERY
-            </Button>
+          {recoverMatch && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" size="sm" onClick={handleKeyPathSweep}>
+                  TRY WALLET KEY-PATH SWEEP
+                </Button>
+                <Button variant="ghost" size="sm" onClick={handleExportRecoveryPackage}>
+                  EXPORT OFFLINE PACKAGE
+                </Button>
+              </div>
+              <textarea
+                value={signedRecoveryInput}
+                onChange={(e) => setSignedRecoveryInput(e.target.value)}
+                rows={3}
+                placeholder="paste a signed PSBT here (signed on a hardware wallet or air-gapped machine)"
+                aria-label="Signed recovery PSBT"
+                className="w-full bg-transparent border border-crt-dim text-crt font-mono text-[10px] px-2 py-1.5 outline-none placeholder:text-crt-border break-all"
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleImportSignedRecovery}
+                disabled={!signedRecoveryInput.trim()}
+              >
+                BROADCAST SIGNED PSBT
+              </Button>
+            </div>
           )}
         </Panel>
       )}

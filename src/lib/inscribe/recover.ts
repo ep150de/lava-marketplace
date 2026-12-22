@@ -295,3 +295,89 @@ export function finalizeCommitRecovery(psbtBase64: string): string {
 
   return psbt.extractTransaction().toHex();
 }
+
+/** Bitcoin compactSize encoding. */
+function compactSize(n: number): Buffer {
+  if (n < 0xfd) return Buffer.from([n]);
+  if (n <= 0xffff) {
+    const b = Buffer.alloc(3);
+    b[0] = 0xfd;
+    b.writeUInt16LE(n, 1);
+    return b;
+  }
+  const b = Buffer.alloc(5);
+  b[0] = 0xfe;
+  b.writeUInt32LE(n, 1);
+  return b;
+}
+
+/** Merkle root for a single-leaf tapscript tree (= the tapleaf hash). */
+export function tapleafMerkleRoot(script: Buffer): Buffer {
+  return Buffer.from(
+    bitcoin.crypto.taggedHash(
+      "TapLeaf",
+      Buffer.concat([Buffer.from([LEAF_VERSION_TAPSCRIPT]), compactSize(script.length), script])
+    )
+  );
+}
+
+/**
+ * Build a KEY-PATH sweep PSBT. This is the only signing route many wallets
+ * (including Xverse) may support: the input carries tapInternalKey and
+ * tapMerkleRoot so the wallet can derive the tweaked key.
+ */
+export async function buildKeyPathSweepPsbt(params: {
+  commitTxid: string;
+  ordinalsPublicKey: string;
+  delegateInscriptionId: string;
+  metadata: unknown;
+  parentInscriptionId?: string;
+  destinationAddress: string;
+  feeRateSatVb: number;
+  commitOutput?: CommitOutput;
+}): Promise<RecoverCommitResult> {
+  const actual = params.commitOutput ?? (await fetchCommitOutput(params.commitTxid));
+  const derived = deriveCommitForEnvelope(params);
+
+  if (derived.outputScriptHex !== actual.scriptHex.toLowerCase()) {
+    throw new Error("The reconstructed vault script does not match this commit output.");
+  }
+
+  const merkleRoot = tapleafMerkleRoot(derived.script);
+  const estimatedVbytes = Math.ceil(10.5 + 57.5 + 43); // key-path input + output
+  const minerFeeSats = Math.ceil(estimatedVbytes * params.feeRateSatVb);
+  const destinationValueSats = actual.valueSats - minerFeeSats;
+
+  if (destinationValueSats < 330) {
+    throw new Error("Commit value is too small to sweep after the miner fee");
+  }
+
+  const psbt = new bitcoin.Psbt({ network: bitcoin.networks.bitcoin });
+  psbt.addInput({
+    hash: params.commitTxid,
+    index: 0,
+    witnessUtxo: {
+      script: Buffer.from(actual.scriptHex, "hex"),
+      value: BigInt(actual.valueSats),
+    },
+    tapInternalKey: toXOnly(params.ordinalsPublicKey),
+    tapMerkleRoot: merkleRoot,
+  });
+  psbt.addOutput({ address: params.destinationAddress, value: BigInt(destinationValueSats) });
+
+  return {
+    psbtBase64: psbt.toBase64(),
+    commitAddress: actual.address ?? derived.address,
+    commitValueSats: actual.valueSats,
+    destinationValueSats,
+    minerFeeSats,
+    estimatedVbytes,
+  };
+}
+
+/** Finalize a key-path sweep after the wallet added tapKeySig. */
+export function finalizeKeyPathSweep(psbtBase64: string): string {
+  const psbt = bitcoin.Psbt.fromBase64(psbtBase64, { network: bitcoin.networks.bitcoin });
+  psbt.finalizeInput(0);
+  return psbt.extractTransaction().toHex();
+}
