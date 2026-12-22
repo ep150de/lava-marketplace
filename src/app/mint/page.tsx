@@ -144,9 +144,10 @@ export default function MintPage() {
   const [waitTick, setWaitTick] = useState(0);
   const [feeInfo, setFeeInfo] = useState<{ commit: number; reveal: number } | null>(null);
   const [fastReveal, setFastReveal] = useState(false);
-  // Xverse cannot script-path sign the untweaked key, so its compatible mode
-  // uses a bare envelope commit (bearer output during the reveal window).
-  const [compatMode, setCompatMode] = useState(false);
+  // SIGNED: owner signature in the commit leaf (no bearer window, parent OK).
+  // COMPAT: bare envelope so Xverse can sign (bearer window, no parent).
+  const [commitMode, setCommitMode] = useState<"signed" | "compat">("signed");
+  const compatMode = commitMode === "compat";
 
   const [feePreset, setFeePreset] = useState<"economy" | "normal" | "fast" | "custom">("economy");
   const [customFee, setCustomFee] = useState("");
@@ -719,35 +720,43 @@ export default function MintPage() {
       </StatBar>
 
       <Panel
-        title="WALLET COMPATIBILITY"
+        title="COMMIT MODE"
         tone={compatMode ? "warning" : "default"}
         right={<Badge tone={compatMode ? "warn" : "ok"}>{compatMode ? "BEARER COMMIT" : "SIGNED COMMIT"}</Badge>}
       >
-        <label className="flex items-start gap-2 text-[10px] text-crt-dim cursor-pointer">
-          <input
-            type="checkbox"
-            checked={compatMode}
-            onChange={(e) => {
-              setCompatMode(e.target.checked);
-              if (e.target.checked) {
-                setFastReveal(true);
-                setParentEnabled(false);
-                setSelectedParent(null);
-              }
+        <div className="grid gap-2 md:grid-cols-2">
+          <button
+            onClick={() => setCommitMode("signed")}
+            aria-pressed={!compatMode}
+            className={`text-left border p-2 cursor-pointer transition-all ${
+              !compatMode ? "border-crt text-crt bg-crt/10" : "border-crt-border text-crt-dim hover:border-crt-dim hover:text-crt"
+            }`}
+          >
+            <div className="text-crt-bright text-[11px]">SIGNED COMMIT [DEFAULT]</div>
+            <div className="text-[10px] mt-1 leading-relaxed">
+              OWNER SIGNATURE IN THE LEAF. NO BEARER WINDOW. REQUIRES A WALLET THAT CAN SIGN THE
+              TAPSCRIPT LEAF (UNISAT OR AN OFFLINE SIGNER). SUPPORTS PARENT MINTING.
+            </div>
+          </button>
+          <button
+            onClick={() => {
+              setCommitMode("compat");
+              setFastReveal(true);
+              setParentEnabled(false);
+              setSelectedParent(null);
             }}
-            className="mt-0.5"
-          />
-          <span>
-            XVERSE COMPATIBILITY MODE: USE A BARE-ENVELOPE COMMIT (NO OWNER SIGNATURE IN THE LEAF).
-            REQUIRED FOR XVERSE, WHICH CANNOT SIGN THE UNTWEAKED TAPSCRIPT KEY.
-            {compatMode && (
-              <span className="block text-crt mt-1">
-                TRADE-OFF: THE COMMIT OUTPUT IS A BEARER OUTPUT ONCE THE REVEAL IS BROADCAST. FAST REVEAL IS
-                ENABLED AUTOMATICALLY; KEEP THE FEES COMPETITIVE AND REVEAL IMMEDIATELY.
-              </span>
-            )}
-          </span>
-        </label>
+            aria-pressed={compatMode}
+            className={`text-left border p-2 cursor-pointer transition-all ${
+              compatMode ? "border-crt text-crt bg-crt/10" : "border-crt-border text-crt-dim hover:border-crt-dim hover:text-crt"
+            }`}
+          >
+            <div className="text-crt-bright text-[11px]">XVERSE COMPATIBILITY</div>
+            <div className="text-[10px] mt-1 leading-relaxed">
+              BARE ENVELOPE. XVERSE CAN SIGN. NO PARENT. THE COMMIT IS A BEARER OUTPUT DURING THE
+              REVEAL WINDOW - FAST REVEAL IS ENABLED AND A COMPETITIVE FEE IS RECOMMENDED.
+            </div>
+          </button>
+        </div>
       </Panel>
 
       <Panel title="MINER FEE RATE">
