@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lava Vault Exit Kit</title>
+<style>
+  :root{--amber:#ffb000;--dim:#996600;--bg:#0a0a00;--border:#664400;--err:#ff4400;--ok:#33cc66}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--amber);font-family:"Courier New",monospace}
+  body{min-height:100vh;padding:16px 14px 40px;line-height:1.5}
+  .scan{position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px);opacity:.45;z-index:5}
+  header{text-align:center;margin-bottom:14px}
+  h1{font-size:18px;letter-spacing:3px;color:#ffcc00;font-weight:normal;text-shadow:0 0 10px rgba(255,176,0,.6)}
+  .sub{color:var(--dim);font-size:10px;letter-spacing:2px;margin-top:4px}
+  main{max-width:760px;margin:0 auto;display:grid;gap:12px}
+  .panel{border:1px solid var(--border);padding:12px}
+  h2{font-size:11px;letter-spacing:2px;color:#ffcc00;font-weight:normal;border-bottom:1px solid var(--border);padding-bottom:6px;margin-bottom:10px}
+  label{display:block;color:var(--dim);font-size:10px;letter-spacing:1px;margin:8px 0 3px}
+  input,textarea{width:100%;background:#120f00;border:1px solid var(--border);color:var(--amber);font:12px "Courier New",monospace;padding:6px;outline:none}
+  input:focus,textarea:focus{outline:1px solid var(--amber)}
+  textarea{min-height:90px;resize:vertical;word-break:break-all}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .grid3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}
+  button{background:#120f00;border:1px solid var(--border);color:var(--amber);font:11px "Courier New",monospace;padding:7px 12px;cursor:pointer;letter-spacing:1px;margin-top:8px}
+  button:hover:not(:disabled){border-color:var(--amber);color:#ffcc00}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .out{margin-top:10px;border:1px solid var(--border);padding:8px;font-size:11px;word-break:break-all;min-height:22px;white-space:pre-wrap}
+  .ok{color:var(--ok)}
+  .bad{color:var(--err)}
+  .dim{color:var(--dim)}
+  .small{font-size:10px}
+  .warn{border:1px solid var(--err);color:var(--err);padding:8px;font-size:11px;margin-top:10px}
+  footer{max-width:760px;margin:18px auto 0;color:var(--dim);font-size:9px;text-align:center;letter-spacing:1px}
+</style>
+</head>
+<body>
+<div class="scan"></div>
+<header>
+  <h1>LAVA VAULT EXIT KIT</h1>
+  <div class="sub">OFFLINE PQSB WITNESS ASSEMBLER / AIR-GAPPED ONLY</div>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>1 / VAULT</h2>
+    <label>VAULT WITNESS SCRIPT (HEX, FROM YOUR RECOVERY KIT)</label>
+    <textarea id="script" placeholder="2020...68"></textarea>
+    <div class="grid3">
+      <div>
+        <label>VAULT UTXO TXID</label>
+        <input id="txid" placeholder="64 hex characters">
+      </div>
+      <div>
+        <label>VOUT</label>
+        <input id="vout" type="number" min="0" value="0">
+      </div>
+      <div>
+        <label>VALUE (SATS)</label>
+        <input id="value" type="number" min="1" placeholder="10000">
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>2 / DESTINATION</h2>
+    <label>DESTINATION ADDRESS (BC1Q / BC1P / BECH32)</label>
+    <input id="destination" placeholder="bc1q...">
+    <div class="grid2">
+      <div>
+        <label>FEE (SATS)</label>
+        <input id="fee" type="number" min="0" placeholder="1000">
+      </div>
+      <div>
+        <label>MINER FEE RATE (OPTIONAL CHECK)</label>
+        <input id="feerate" type="number" min="0" step="0.1" placeholder="sat/vB">
+      </div>
+    </div>
+    <div id="destInfo" class="dim small" style="margin-top:6px"></div>
+  </section>
+
+  <section class="panel">
+    <h2>3 / OPENINGS FROM THE SOLVER (ONE HEX ITEM PER LINE, IN STACK ORDER)</h2>
+    <textarea id="openings" placeholder="one revealed preimage per line"></textarea>
+    <div class="small dim">THE SOLVER REPORTS THESE AS THE WITNESS STACK ITEMS (WITHOUT THE SCRIPT). NEVER SHARE THEM BEFORE BROADCASTING.</div>
+  </section>
+
+  <section class="panel">
+    <h2>4 / VALIDATE AND ASSEMBLE</h2>
+    <button id="validate">VALIDATE OPENINGS</button>
+    <button id="assemble" disabled>ASSEMBLE RAW TRANSACTION</button>
+    <div id="result" class="out" aria-live="polite">WAITING...</div>
+
+    <div class="warn">
+      THIS TOOL CHECKS THAT EACH OPENING HASHES TO A COMMITMENT IN THE SCRIPT AND BUILDS THE
+      WITNESS TRANSACTION. IT IS NOT A FULL PQSB VERIFIER: THE REFERENCE SOLVER MUST ALSO
+      CONFIRM THE POSITIONS, TAGS AND CAPS. RUN IT AIR-GAPPED. ONE VAULT, ONE SPEND.
+    </div>
+  </section>
+</main>
+
+<footer>ZERO DEPENDENCIES / NO NETWORK CALLS / VERIFY THE SHA-256 CHECKSUM BEFORE USE</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var resultEl = document.getElementById("result");
+  var assembleBtn = document.getElementById("assemble");
+  var validated = null;
+
+  function bytesToHex(bytes) {
+    return Array.prototype.map.call(bytes, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+  function hexToBytes(hex) {
+    hex = hex.trim().replace(/^0x/i, "");
+    if (hex.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(hex)) throw new Error("Invalid hex");
+    var out = new Uint8Array(hex.length / 2);
+    for (var i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return out;
+  }
+  function concat(arrays) {
+    var total = arrays.reduce(function (n, a) { return n + a.length; }, 0);
+    var out = new Uint8Array(total), p = 0;
+    arrays.forEach(function (a) { out.set(a, p); p += a.length; });
+    return out;
+  }
+  function varint(n) {
+    if (n < 0xfd) return new Uint8Array([n]);
+    if (n <= 0xffff) return new Uint8Array([0xfd, n & 0xff, (n >> 8) & 0xff]);
+    var b = new Uint8Array(5);
+    b[0] = 0xfe; b[1] = n & 0xff; b[2] = (n >> 8) & 0xff; b[3] = (n >> 16) & 0xff; b[4] = (n >> 24) & 0xff;
+    return b;
+  }
+  function u32le(n) {
+    return new Uint8Array([n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >> 24) & 0xff]);
+  }
+  function u64le(n) {
+    var b = new Uint8Array(8), v = BigInt(n);
+    for (var i = 0; i < 8; i++) { b[i] = Number(v & 0xffn); v >>= 8n; }
+    return b;
+  }
+
+  function sha256(bytes) {
+    if (!(window.crypto && crypto.subtle)) return Promise.reject(new Error("WebCrypto unavailable"));
+    return crypto.subtle.digest("SHA-256", bytes).then(function (d) { return new Uint8Array(d); });
+  }
+  function doubleSha256(bytes) {
+    return sha256(bytes).then(function (h) { return sha256(h); });
+  }
+
+  // ---------- script parsing: collect 32-byte pushed constants ----------
+  function scriptCommitments(script) {
+    var set = {};
+    var p = 0;
+    while (p < script.length) {
+      var op = script[p++];
+      var len = 0;
+      if (op >= 0x01 && op <= 0x4b) len = op;
+      else if (op === 0x4c) { len = script[p++]; }
+      else if (op === 0x4d) { len = script[p] | (script[p + 1] << 8); p += 2; }
+      else if (op === 0x4e) { len = script[p] | (script[p + 1] << 8) | (script[p + 2] << 16); p += 3; }
+      else continue;
+      if (len === 32 && p + 32 <= script.length) {
+        set[bytesToHex(script.subarray(p, p + 32))] = true;
+      }
+      p += len;
+    }
+    return set;
+  }
+
+  // ---------- bech32 / bech32m address decoding ----------
+  var CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+  function polymod(values) {
+    var GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+    var chk = 1;
+    values.forEach(function (v) {
+      var top = chk >> 25;
+      chk = ((chk & 0x1ffffff) << 5) ^ v;
+      for (var i = 0; i < 5; i++) if ((top >> i) & 1) chk ^= GEN[i];
+    });
+    return chk >>> 0;
+  }
+  function hrpExpand(hrp) {
+    var out = [];
+    for (var i = 0; i < hrp.length; i++) out.push(hrp.charCodeAt(i) >> 5);
+    out.push(0);
+    for (var j = 0; j < hrp.length; j++) out.push(hrp.charCodeAt(j) & 31);
+    return out;
+  }
+  function convertBits(data, from, to, pad) {
+    var acc = 0, bits = 0, out = [], maxv = (1 << to) - 1;
+    for (var i = 0; i < data.length; i++) {
+      acc = (acc << from) | data[i];
+      bits += from;
+      while (bits >= to) { bits -= to; out.push((acc >> bits) & maxv); }
+    }
+    if (pad) { if (bits > 0) out.push((acc << (to - bits)) & maxv); }
+    else if (bits >= from || ((acc << (to - bits)) & maxv)) throw new Error("Invalid padding");
+    return out;
+  }
+  function segwitAddressToScript(address) {
+    var lower = address.toLowerCase();
+    if (lower !== address && address.toUpperCase() !== address) throw new Error("Mixed case address");
+    var pos = lower.lastIndexOf("1");
+    if (pos < 1 || pos + 7 > lower.length) throw new Error("Invalid bech32 address");
+    var hrp = lower.slice(0, pos);
+    if (hrp !== "bc") throw new Error("Only Bitcoin mainnet bech32 addresses are supported");
+    var data = lower.slice(pos + 1).split("").map(function (c) { return CHARSET.indexOf(c); });
+    if (data.indexOf(-1) >= 0) throw new Error("Invalid bech32 character");
+
+    var check = polymod(hrpExpand(hrp).concat(data));
+    var isBech32 = check === 1;
+    var isBech32m = check === 0x2bc830a3;
+    if (!isBech32 && !isBech32m) throw new Error("Invalid bech32 checksum");
+
+    var payload = data.slice(0, -6);
+    if (payload.length < 1) throw new Error("Empty address payload");
+    var version = payload[0];
+    var program = convertBits(payload.slice(1), 5, 8, false);
+
+    if (version === 0) {
+      if (!isBech32) throw new Error("Witness v0 requires bech32");
+      if (program.length !== 20 && program.length !== 32) throw new Error("Invalid witness v0 length");
+      return { version: version, program: program, vbytes: program.length === 20 ? 31 : 43 };
+    }
+    if (!isBech32m) throw new Error("Witness v1+ requires bech32m");
+    return { version: version, program: program, vbytes: 43 };
+  }
+  function witnessProgramScript(wp) {
+    var op = wp.version === 0 ? 0x00 : 0x50 + wp.version;
+    return concat([new Uint8Array([op, wp.program.length]), new Uint8Array(wp.program)]);
+  }
+
+  // ---------- UI ----------
+  function gather() {
+    var scriptHex = document.getElementById("script").value.trim();
+    if (!scriptHex) throw new Error("Vault witness script is required");
+    var script = hexToBytes(scriptHex);
+
+    var txid = document.getElementById("txid").value.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(txid)) throw new Error("Vault UTXO txid must be 64 hex characters");
+    var vout = parseInt(document.getElementById("vout").value, 10);
+    if (isNaN(vout) || vout < 0) throw new Error("VOUT must be >= 0");
+    var value = parseInt(document.getElementById("value").value, 10);
+    if (isNaN(value) || value <= 0) throw new Error("Vault value must be > 0");
+
+    var dest = document.getElementById("destination").value.trim();
+    if (!dest) throw new Error("Destination address is required");
+    var wp = segwitAddressToScript(dest);
+
+    var fee = parseInt(document.getElementById("fee").value, 10);
+    if (isNaN(fee) || fee < 0) throw new Error("Fee must be >= 0");
+    var outValue = value - fee;
+    if (outValue <= 0) throw new Error("Fee exceeds vault value");
+    if (outValue < 330) throw new Error("Destination output would be below the dust limit (330 sats)");
+
+    var openingLines = document.getElementById("openings").value.split(/\\n+/)
+      .map(function (l) { return l.trim(); })
+      .filter(function (l) { return l && l.charAt(0) !== "#"; });
+    if (openingLines.length === 0) throw new Error("At least one opening is required");
+    var openings = openingLines.map(hexToBytes);
+    if (openings.length > 64) throw new Error("Too many witness items");
+
+    return { script: script, txid: txid, vout: vout, value: value, wp: wp, dest: dest, fee: fee, outValue: outValue, openings: openings };
+  }
+
+  document.getElementById("destination").addEventListener("input", function () {
+    var info = document.getElementById("destInfo");
+    try {
+      var wp = segwitAddressToScript(this.value.trim());
+      info.textContent = "WITNESS v" + wp.version + " / " + wp.program.length + "-BYTE PROGRAM / OUTPUT " + wp.vbytes + " vB";
+    } catch (e) {
+      info.textContent = this.value.trim() ? String(e.message) : "";
+    }
+  });
+
+  document.getElementById("validate").addEventListener("click", function () {
+    assembleBtn.disabled = true;
+    validated = null;
+    var data;
+    try { data = gather(); } catch (e) { resultEl.innerHTML = '<span class="bad">ERROR: ' + e.message + "</span>"; return; }
+
+    var commitments = scriptCommitments(data.script);
+    var commitmentList = Object.keys(commitments);
+    var checks = data.openings.map(function (opening) { return sha256(opening); });
+
+    Promise.all(checks).then(function (hashes) {
+      var matched = 0, unmatched = [];
+      hashes.forEach(function (h, i) {
+        if (commitments[bytesToHex(h)]) matched++;
+        else unmatched.push(i + 1);
+      });
+
+      var lines = [];
+      lines.push("SCRIPT: " + data.script.length + " BYTES / " + commitmentList.length + " COMMITMENTS FOUND");
+      lines.push("OPENINGS: " + data.openings.length + " / MATCHED: " + matched);
+      if (unmatched.length) {
+        lines.push('<span class="bad">UNMATCHED WITNESS ITEMS: ' + unmatched.join(", ") + "</span>");
+      } else {
+        lines.push('<span class="ok">EVERY OPENING HASHES TO A SCRIPT COMMITMENT</span>');
+      }
+      lines.push('<span class="dim">NOT A FULL PQSB VERIFICATION: CONFIRM POSITIONS, TAGS AND CAPS WITH THE REFERENCE SOLVER.</span>');
+      resultEl.innerHTML = lines.join("\\n");
+
+      if (unmatched.length === 0) {
+        validated = data;
+        assembleBtn.disabled = false;
+      }
+    }).catch(function (e) {
+      resultEl.innerHTML = '<span class="bad">ERROR: ' + e.message + "</span>";
+    });
+  });
+
+  document.getElementById("assemble").addEventListener("click", function () {
+    if (!validated) return;
+    var data = validated;
+
+    // Witness stack: solver items in order, script last.
+    var witnessItems = data.openings.concat([data.script]);
+    var witness = [varint(witnessItems.length)];
+    witnessItems.forEach(function (item) { witness.push(varint(item.length), item); });
+
+    var outScript = witnessProgramScript(data.wp);
+    var input = concat([
+      new Uint8Array(data.txid.match(/.{2}/g).reverse().map(function (b) { return parseInt(b, 16); })),
+      u32le(data.vout)
+    ]);
+
+    var withWitness = concat([
+      u32le(2),                    // version
+      new Uint8Array([0x00, 0x01]), // segwit marker + flag
+      varint(1), input,
+      varint(0),                   // empty scriptSig
+      u32le(0xffffffff),           // sequence
+      varint(1),                   // one output
+      u64le(data.outValue), varint(outScript.length), outScript,
+      concat(witness),
+      u32le(0)                     // locktime
+    ]);
+
+    var withoutWitness = concat([
+      u32le(2), varint(1), input, varint(0), u32le(0xffffffff),
+      varint(1), u64le(data.outValue), varint(outScript.length), outScript,
+      u32le(0)
+    ]);
+
+    doubleSha256(withoutWitness).then(function (h) {
+      var txid = Array.prototype.map.call(new Uint8Array(h).reverse(), function (b) {
+        return ("0" + b.toString(16)).slice(-2);
+      }).join("");
+
+      // weight = base bytes * 4 + witness bytes (marker, flag, count, items)
+      var witnessBytes = 2 + 1 + witnessItems.reduce(function (n, it) {
+        return n + it.length + varint(it.length).length;
+      }, 0);
+      var weight = (withWitness.length - witnessBytes) * 4 + witnessBytes;
+      var vbytes = Math.ceil(weight / 4);
+      var feeRate = document.getElementById("feerate").value;
+      var lines = [];
+      lines.push("TXID: " + txid);
+      lines.push("VSIZE: ~" + vbytes + " vB / FEE " + data.fee + " SATS (" + (data.fee / vbytes).toFixed(2) + " sat/vB)");
+      if (feeRate && data.fee / vbytes < parseFloat(feeRate)) {
+        lines.push('<span class="bad">FEE RATE BELOW YOUR TARGET</span>');
+      }
+      lines.push("");
+      lines.push("RAW TRANSACTION HEX (COPY TO AN OFFLINE USB, THEN BROADCAST):");
+      lines.push('<span class="ok">' + bytesToHex(withWitness) + "</span>");
+      resultEl.innerHTML = lines.join("\\n");
+    }).catch(function (e) {
+      resultEl.innerHTML = '<span class="bad">ERROR: ' + e.message + "</span>";
+    });
+  });
+})();
+</script>
+</body>
+</html>

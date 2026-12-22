@@ -26,6 +26,7 @@
   button.primary{border-color:var(--amber);font-size:12px;padding:9px 14px}
   input[type=number],input[type=text]{background:#120f00;border:1px solid var(--border);color:var(--amber);font:12px "Courier New",monospace;padding:5px;width:80px}
   video{width:100%;max-width:320px;border:1px solid var(--border);display:block;margin:8px 0;background:#000}
+  #ceremony{width:100%;max-width:320px;display:block;margin:8px auto;border:1px solid var(--border);background:#050500;touch-action:none;cursor:crosshair}
   .pool{word-break:break-all;color:#ffcc00;font-size:13px;letter-spacing:1px;min-height:22px}
   .dicePad{display:flex;gap:6px;flex-wrap:wrap}
   .dicePad button{min-width:38px}
@@ -75,7 +76,14 @@
   </section>
 
   <section class="panel">
-    <h2>2 / ENTROPY POOL</h2>
+    <h2>2 / CEREMONY WALL</h2>
+    <canvas id="ceremony" width="320" height="320" aria-label="Entropy wall visualization"></canvas>
+    <div id="ceremonyLabel" class="dim small">THE WALL VISUALIZES ENTROPY / IT DOES NOT CREATE IT</div>
+    <div class="dim small">MOVE THE POINTER OVER THE WALL TO MIX IN POSITION AND TIMING JITTER. EVERY DICE ROLL AND CAMERA FRAME REPAINTS IT FROM THE POOL.</div>
+  </section>
+
+  <section class="panel">
+    <h2>3 / ENTROPY POOL</h2>
     <div id="pool" class="pool">INITIALIZING...</div>
     <div class="row small">
       <span class="dim">SAMPLES:</span><span id="samples">0</span>
@@ -89,7 +97,7 @@
   </section>
 
   <section class="panel">
-    <h2>3 / DERIVE</h2>
+    <h2>4 / DERIVE</h2>
     <button id="derive" class="primary" disabled>DERIVE 24-WORD SEED + VAULT PREIMAGE</button>
     <div id="output" hidden>
       <div class="label">24-WORD BIP-39 MNEMONIC</div>
@@ -226,6 +234,58 @@ document.getElementById("addRoll").addEventListener("click", function () {
   addDice(parseInt(document.getElementById("sides").value, 10), parseInt(document.getElementById("face").value, 10));
 });
 
+// Ceremony wall: a pure visualization of the entropy pool. It adds no
+// entropy itself; pointer timing/position events are what get mixed.
+var ceremony = document.getElementById("ceremony");
+var cctx = ceremony.getContext("2d");
+var ceremonyLabel = document.getElementById("ceremonyLabel");
+var fingerprint = null;
+
+function renderCeremony(ts) {
+  requestAnimationFrame(renderCeremony);
+  var cols = 10, rows = 10;
+  var cw = ceremony.width / cols, ch = ceremony.height / rows;
+  var source = fingerprint || pool;
+  cctx.clearRect(0, 0, ceremony.width, ceremony.height);
+
+  for (var r = 0; r < rows; r++) {
+    for (var c = 0; c < cols; c++) {
+      var i = r * cols + c;
+      var hue = source[(i * 7) % source.length] / 255 * 360;
+      var speed = 0.3 + source[(i * 11 + 3) % source.length] / 255;
+      var phase = source[(i * 13 + 5) % source.length] / 255 * 6.2832;
+      var x = c * cw + cw / 2, top = r * ch + ch * 0.12, h = ch * 0.76, w = cw * 0.62;
+
+      cctx.fillStyle = "rgba(13,58,130,0.9)";
+      cctx.beginPath();
+      cctx.ellipse(x, top + h / 2, w / 2, h / 2, 0, 0, 6.2832);
+      cctx.fill();
+
+      for (var b = 0; b < 3; b++) {
+        var yy = top + h * (0.85 - 0.7 * (0.5 + 0.5 * Math.sin(ts / 1000 * speed + phase + b * 2.1)));
+        var rr = w * (0.16 + 0.08 * Math.sin(ts / 700 * speed + b));
+        cctx.fillStyle = "hsla(" + hue + ",85%,60%,0.8)";
+        cctx.beginPath();
+        cctx.arc(x + Math.sin(ts / 900 * speed + phase + b) * w * 0.18, yy, rr, 0, 6.2832);
+        cctx.fill();
+      }
+
+      cctx.fillStyle = "#000";
+      cctx.fillRect(x - w * 0.35, top + h * 0.92, w * 0.7, ch * 0.08);
+    }
+  }
+}
+requestAnimationFrame(renderCeremony);
+
+var lastPointerMix = 0;
+ceremony.addEventListener("pointermove", function (ev) {
+  var now = performance.now();
+  if (now - lastPointerMix < 80) return;
+  lastPointerMix = now;
+  var jitter = Math.floor((now % 1) * 1e6);
+  mix(new TextEncoder().encode("p:" + ev.clientX + "," + ev.clientY + "," + jitter + ";"));
+});
+
 // Reset: best-effort wipe then re-seed from the OS CSPRNG.
 document.getElementById("reset").addEventListener("click", function () {
   pool.fill(0);
@@ -238,6 +298,8 @@ document.getElementById("reset").addEventListener("click", function () {
   document.getElementById("preimage").textContent = "";
   document.getElementById("commitment").textContent = "";
   document.getElementById("resetMsg").textContent = "POOL WIPED AND RESEEDED";
+  fingerprint = null;
+  ceremonyLabel.textContent = "THE WALL VISUALIZES ENTROPY / IT DOES NOT CREATE IT";
 });
 
 // BIP-39: 256-bit entropy + 8-bit checksum -> 24 words.
@@ -275,6 +337,8 @@ document.getElementById("derive").addEventListener("click", function () {
     document.getElementById("preimage").textContent = hex(res[2]);
     document.getElementById("commitment").textContent = hex(res[1]);
     document.getElementById("output").hidden = false;
+    fingerprint = res[1];
+    ceremonyLabel.textContent = "COMMITMENT FINGERPRINT / VISUAL AID ONLY - COMPARE THE HEX";
     // best-effort zeroization of the intermediate seed buffer
     if (seedEntropyBuf) seedEntropyBuf.fill(0);
     res[2].fill(0);
@@ -288,6 +352,8 @@ document.getElementById("wipe").addEventListener("click", function () {
   document.getElementById("mnemonic").innerHTML = "";
   document.getElementById("preimage").textContent = "";
   document.getElementById("commitment").textContent = "";
+  fingerprint = null;
+  ceremonyLabel.textContent = "THE WALL VISUALIZES ENTROPY / IT DOES NOT CREATE IT";
   pool.fill(0);
   samples = 0; diceBits = 0; diceRolls = 0; camFrames = 0;
   var fresh = new Uint8Array(32);

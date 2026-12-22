@@ -426,6 +426,18 @@ export default function VaultPage() {
         ONLY VAULT WHAT YOU PLAN TO HOLD.
       </Panel>
 
+      <div className="text-crt-dim text-[10px]">
+        OFFLINE TOOLS:{" "}
+        <a href="/tools/lava-vault-exit-kit.html" target="_blank" rel="noopener noreferrer" className="text-crt underline">
+          VAULT EXIT KIT
+        </a>{" "}
+        (ASSEMBLE AN EXIT TX AIR-GAPPED) /{" "}
+        <a href="/tools/lava-entropy-forge.html" target="_blank" rel="noopener noreferrer" className="text-crt underline">
+          ENTROPY FORGE
+        </a>{" "}
+        (SEED + PREIMAGE CEREMONY)
+      </div>
+
       {/* Inscription selection */}
       <Panel title="1. SELECT INSCRIPTIONS">
         <div className="flex items-center gap-2 mb-2 flex-wrap">
