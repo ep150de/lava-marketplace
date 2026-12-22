@@ -729,7 +729,11 @@ export default function MintPage() {
             checked={compatMode}
             onChange={(e) => {
               setCompatMode(e.target.checked);
-              if (e.target.checked) setFastReveal(true);
+              if (e.target.checked) {
+                setFastReveal(true);
+                setParentEnabled(false);
+                setSelectedParent(null);
+              }
             }}
             className="mt-0.5"
           />
@@ -912,10 +916,11 @@ export default function MintPage() {
         <Panel
           title="1 / PARENT (OPTIONAL)"
           right={
-            <label className="flex items-center gap-2 text-crt cursor-pointer">
+            <label className={`flex items-center gap-2 ${compatMode ? "text-crt-border cursor-not-allowed" : "text-crt cursor-pointer"}`}>
               <input
                 type="checkbox"
                 checked={parentEnabled}
+                disabled={compatMode}
                 onChange={(e) => {
                   setParentEnabled(e.target.checked);
                   if (!e.target.checked) setSelectedParent(null);
@@ -929,6 +934,12 @@ export default function MintPage() {
             YOUR PARENT IS SPENT AND RETURNED TO YOU IN THE SAME TRANSACTION (EXACT VALUE), ALONGSIDE THE NEW CHILD.
             THIS MAKES THE MINT LARGER, SO FEES ARE HIGHER.
           </p>
+          {compatMode && (
+            <div className="border border-crt-border p-2 mb-2 text-[10px] text-crt">
+              PARENT MINTING IS DISABLED IN XVERSE COMPATIBILITY MODE. IT REQUIRES THE SIGNATURE-GATED COMMIT
+              (UNISAT OR AN OFFLINE SIGNER).
+            </div>
+          )}
 
           {parentEnabled ? (
             <>
