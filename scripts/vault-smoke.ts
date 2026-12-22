@@ -178,8 +178,18 @@ revealPsbt.addInput({
   tapLeafScript: [{ leafVersion: 0xc0, script: env, controlBlock }],
 });
 revealPsbt.addOutput({ address: commit.address!, value: BigInt(500) });
+// Wallet-provided tapscript signature (contents not verified by finalization).
+revealPsbt.data.inputs[0].tapScriptSig = [
+  { pubkey: nums, leafHash: Buffer.alloc(32), signature: Buffer.alloc(64, 1) },
+];
 const rawReveal = finalizeMintReveal(revealPsbt.toBase64());
-check("reveal finalizes to a parseable tx", bitcoin.Transaction.fromHex(rawReveal).getId().length === 64);
+const parsedReveal = bitcoin.Transaction.fromHex(rawReveal);
+check("reveal finalizes to a parseable tx", parsedReveal.getId().length === 64);
+check(
+  "reveal witness is [sig, script, controlBlock]",
+  parsedReveal.ins[0].witness.length === 3 &&
+    Buffer.from(parsedReveal.ins[0].witness[0]).length === 64
+);
 
 // Bulk vault grouping: a UTXO is never split
 const bulkGroups = groupByUtxo([

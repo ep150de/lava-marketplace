@@ -1,19 +1,20 @@
 import { Buffer } from "buffer";
 
 /**
- * Build the tapscript witness for a bare inscription envelope.
+ * Build the tapscript witness for an inscription envelope.
  *
  * Bitcoin's tapscript rules require exactly one element on the stack after
- * execution. A bare envelope (OP_FALSE OP_IF ... OP_ENDIF) leaves the stack
- * empty, so an unused OP_TRUE argument is included; the script never consumes
- * it, and the final stack is exactly [true].
+ * execution:
  *
- * Scripts that already leave a value (e.g. a leading <pubkey> CHECKSIG) are
- * detected by not starting with the envelope marker and get no extra argument.
+ * - Signed scripts (a leading <pubkey> CHECKSIG before the envelope) leave the
+ *   CHECKSIG result, so the witness is [signature, script, controlBlock].
+ * - Bare envelopes (OP_FALSE OP_IF ... OP_ENDIF) leave an empty stack, so an
+ *   unused OP_TRUE argument is added: [OP_TRUE, script, controlBlock].
  */
 export function buildTapscriptWitness(
   script: Buffer,
-  controlBlock: Buffer
+  controlBlock: Buffer,
+  signature?: Buffer
 ): Buffer[] {
   const items: Buffer[] = [];
   const isBareEnvelope =
@@ -22,7 +23,9 @@ export function buildTapscriptWitness(
     script[1] === 0x63 &&
     script[script.length - 1] === 0x68;
 
-  if (isBareEnvelope) items.push(Buffer.from([0x01])); // OP_TRUE
+  if (signature) items.push(signature);
+  else if (isBareEnvelope) items.push(Buffer.from([0x01])); // OP_TRUE
+
   items.push(script, controlBlock);
   return items;
 }

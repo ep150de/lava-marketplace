@@ -131,10 +131,18 @@ export async function createMintPsbts(params: CreateMintParams): Promise<CreateM
     metadata: params.metadata,
   });
 
-  // --- Commit address: P2TR(NUMS-like internal key = owner key, script = envelope)
+  // --- Commit address: P2TR(internal key = owner key, script = owner CHECKSIG + envelope)
+  // The signature check stops anyone who sees the script in the mempool from
+  // sweeping the commit with a higher-fee double spend.
   const internalPubkey = toXOnly(params.ordinalsPublicKey);
-  const scriptTree = { output: envelope };
-  const redeem = { output: envelope, redeemVersion: LEAF_VERSION_TAPSCRIPT };
+  const commitScript = Buffer.concat([
+    Buffer.from([0x20]), // push 32-byte x-only pubkey
+    internalPubkey,
+    Buffer.from([0xac]), // OP_CHECKSIG
+    envelope,
+  ]);
+  const scriptTree = { output: commitScript };
+  const redeem = { output: commitScript, redeemVersion: LEAF_VERSION_TAPSCRIPT };
   const commitPayment = bitcoin.payments.p2tr({
     internalPubkey,
     scriptTree,
@@ -223,6 +231,13 @@ export async function createMintPsbts(params: CreateMintParams): Promise<CreateM
         controlBlock,
       },
     ],
+  });
+
+  // The commit input needs a script-path signature (untweaked key).
+  revealSignInputs.push({
+    address: params.ordinalsAddress,
+    index: 0,
+    useTweakedSigner: false,
   });
 
   // Optional parent input
@@ -320,9 +335,19 @@ export function finalizeMintReveal(psbtBase64: string): string {
   psbt.finalizeTaprootInput(0, undefined, (_inputIndex, input) => {
     const leaf = input.tapLeafScript && input.tapLeafScript[0];
     if (!leaf) throw new Error("Missing tapLeafScript on commit input");
+    const sigs = input.tapScriptSig;
+    if (!sigs || sigs.length === 0) {
+      throw new Error(
+        "Commit input signature missing. Your wallet may not support tapscript script-path signing; Unisat is supported."
+      );
+    }
     return {
       finalScriptWitness: witnessStackToScriptWitness(
-        buildTapscriptWitness(Buffer.from(leaf.script), Buffer.from(leaf.controlBlock))
+        buildTapscriptWitness(
+          Buffer.from(leaf.script),
+          Buffer.from(leaf.controlBlock),
+          Buffer.from(sigs[0].signature)
+        )
       ),
     };
   });

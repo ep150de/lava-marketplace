@@ -74,7 +74,7 @@ const STEP_LABELS: Record<Step, string> = {
   "signing-commit": "SIGN COMMIT IN WALLET",
   "broadcasting-commit": "BROADCASTING COMMIT",
   "awaiting-commit": "WAITING FOR COMMIT CONFIRMATION",
-  "signing-reveal": "SIGN PARENT INPUT IN WALLET",
+  "signing-reveal": "SIGN REVEAL IN WALLET",
   "broadcasting-reveal": "BROADCASTING REVEAL",
   complete: "MINT COMPLETE",
   error: "ERROR",
@@ -308,7 +308,7 @@ export default function MintPage() {
       }
 
       let signedReveal = rebuilt.revealPsbtBase64;
-      if (params.parent) {
+      if (rebuilt.revealSignInputs.length > 0) {
         setStep("signing-reveal");
         const signed = await adapter.signPsbt({
           psbt: signedReveal,
