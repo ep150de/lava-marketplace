@@ -20,7 +20,7 @@ import { useListings } from "@/hooks/useListings";
 import { useFeeRate } from "@/hooks/useFeeRate";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { getInscriptionPreviewUrl, isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
-import { createMintPsbts, finalizeMintReveal, buildCommitRecoveryPsbt, buildKeyPathSweepPsbt, deriveCommitForEnvelope, finalizeCommitRecovery, finalizeKeyPathSweep, findParentForCommit, tapleafMerkleRoot, type MintParent } from "@/lib/inscribe";
+import { finalizeMintReveal, buildCommitRecoveryPsbt, buildKeyPathSweepPsbt, deriveCommitForEnvelope, finalizeCommitRecovery, finalizeKeyPathSweep, findParentForCommit, tapleafMerkleRoot, type MintParent } from "@/lib/inscribe";
 import { broadcastTxHex } from "@/lib/bitcoin/broadcast";
 import { finalizePsbt } from "@/lib/psbt/finalize";
 import {
@@ -269,36 +269,29 @@ export default function MintPage() {
 
       // Rebuild the reveal from the ACTUAL broadcast commit txid. Wallets may
       // change sequence/locktime while signing, so the unsigned-PSBT txid can
-      // differ from what actually landed on-chain.
-      const rebuilt = await createMintPsbts({
-        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
-        parent: params.parent,
-        metadata: params.metadata,
-        ordinalsAddress: params.ordinalsAddress,
-        ordinalsPublicKey: params.ordinalsPublicKey,
-        paymentAddress: params.paymentAddress,
-        paymentPublicKey: params.paymentPublicKey,
-        artistAddress: params.artistAddress,
-        postageSats: params.postageSats,
-        artistFeeSats: params.artistFeeSats,
-        feeRateSatVb: params.feeRateSatVb,
-        commitTxidOverride: params.commitTxid,
+      // differ from what actually landed on-chain. The API verifies the commit
+      // output on-chain before returning the reveal.
+      const revealRes = await fetch("/api/mint/build-reveal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+          parent: params.parent,
+          metadata: params.metadata,
+          ordinalsAddress: params.ordinalsAddress,
+          ordinalsPublicKey: params.ordinalsPublicKey,
+          paymentAddress: params.paymentAddress,
+          paymentPublicKey: params.paymentPublicKey,
+          artistAddress: params.artistAddress,
+          postageSats: params.postageSats,
+          artistFeeSats: params.artistFeeSats,
+          feeRateSatVb: params.feeRateSatVb,
+          commitTxid: params.commitTxid,
+          verify: true,
+        }),
       });
-
-      // Verify the real commit output before spending it.
-      const commitRes = await fetch(`https://mempool.space/api/tx/${params.commitTxid}`, { cache: "no-store" });
-      if (!commitRes.ok) throw new Error("Commit transaction not found on mempool.space");
-      const commitTx = await commitRes.json();
-      const commitOut = commitTx.vout?.[0];
-      if (
-        !commitOut ||
-        commitOut.value !== params.commitValueSats ||
-        commitOut.scriptpubkey_address !== rebuilt.commitAddress
-      ) {
-        throw new Error(
-          "Commit output does not match the expected vault commitment. Reveal aborted for safety."
-        );
-      }
+      const revealData = await revealRes.json();
+      if (!revealRes.ok) throw new Error(revealData.error || "Failed to build reveal");
 
       // The parent must still be unspent.
       if (params.parent) {
@@ -312,12 +305,12 @@ export default function MintPage() {
         }
       }
 
-      let signedReveal = rebuilt.revealPsbtBase64;
-      if (rebuilt.revealSignInputs.length > 0) {
+      let signedReveal = revealData.revealPsbtBase64;
+      if (revealData.revealSignInputs.length > 0) {
         setStep("signing-reveal");
         const signed = await adapter.signPsbt({
           psbt: signedReveal,
-          signInputs: rebuilt.revealSignInputs,
+          signInputs: revealData.revealSignInputs,
           broadcast: false,
           autoFinalize: false,
         });
@@ -363,7 +356,7 @@ export default function MintPage() {
           })()
         : undefined;
 
-      const result = await createMintPsbts({
+      const mintRequest = {
         delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
         parent,
         metadata: { collection: MINT_COLLECTION_NAME },
@@ -375,44 +368,48 @@ export default function MintPage() {
         postageSats: MINT_POSTAGE_SATS,
         artistFeeSats: MINT_PRICE_SATS,
         feeRateSatVb: feeRate,
+      };
+
+      // Server builds the commit (same code, centralized like the competition).
+      const commitRes = await fetch("/api/mint/build-commit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(mintRequest),
       });
-      setFeeInfo({ commit: result.commitMinerFeeSats, reveal: result.revealMinerFeeSats });
+      const commitData = await commitRes.json();
+      if (!commitRes.ok) throw new Error(commitData.error || "Failed to build commit");
+      setFeeInfo({ commit: commitData.commitMinerFeeSats, reveal: commitData.revealMinerFeeSats });
 
       setStep("signing-commit");
-      const signedCommit = await adapter.signPsbt({
-        psbt: result.commitPsbtBase64,
-        signInputs: result.commitSignInputs,
+      const commitSignRequest = {
+        psbt: commitData.commitPsbtBase64,
+        signInputs: commitData.commitSignInputs,
         broadcast: false,
         autoFinalize: true,
-      });
+      };
+      const signedCommit = adapter.signMultiplePsbts
+        ? (await adapter.signMultiplePsbts([commitSignRequest]))[0]
+        : await adapter.signPsbt(commitSignRequest);
 
       // Finalize locally to learn the REAL commit txid before broadcasting.
       const finalizedCommit = finalizePsbt(signedCommit.signedPsbt);
 
-      // Build and sign the reveal BEFORE broadcasting anything: a wallet that
-      // cannot sign the reveal then leaves no stranded commit.
-      const rebuilt = await createMintPsbts({
-        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
-        parent,
-        metadata: { collection: MINT_COLLECTION_NAME },
-        ordinalsAddress,
-        ordinalsPublicKey,
-        paymentAddress,
-        paymentPublicKey,
-        artistAddress: config.marketplace.feeAddress,
-        postageSats: MINT_POSTAGE_SATS,
-        artistFeeSats: MINT_PRICE_SATS,
-        feeRateSatVb: feeRate,
-        commitTxidOverride: finalizedCommit.txid,
+      // Build and sign the reveal BEFORE broadcasting anything.
+      const revealRes = await fetch("/api/mint/build-reveal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...mintRequest, commitTxid: finalizedCommit.txid }),
       });
-      setFeeInfo({ commit: result.commitMinerFeeSats, reveal: rebuilt.revealMinerFeeSats });
+      const revealData = await revealRes.json();
+      if (!revealRes.ok) throw new Error(revealData.error || "Failed to build reveal");
+      setFeeInfo({ commit: commitData.commitMinerFeeSats, reveal: revealData.revealMinerFeeSats });
 
-      let signedReveal = rebuilt.revealPsbtBase64;
-      if (rebuilt.revealSignInputs.length > 0) {
+      let signedReveal = revealData.revealPsbtBase64;
+      if (revealData.revealSignInputs.length > 0) {
         setStep("signing-reveal");
         const signed = await adapter.signPsbt({
           psbt: signedReveal,
-          signInputs: rebuilt.revealSignInputs,
+          signInputs: revealData.revealSignInputs,
           broadcast: false,
           autoFinalize: false,
         });
@@ -422,7 +419,7 @@ export default function MintPage() {
       const pendingMint: PendingMint = {
         version: 2,
         commitTxid: finalizedCommit.txid,
-        commitValueSats: result.commitValueSats,
+        commitValueSats: commitData.commitValueSats,
         metadata: { collection: MINT_COLLECTION_NAME },
         parent,
         ordinalsAddress,
@@ -457,7 +454,7 @@ export default function MintPage() {
     }
   }, [
     adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey,
-    mintClosed, parentEnabled, selectedParent, feeRate, savePending, broadcastReveal, fastReveal,
+    mintClosed, parentEnabled, selectedParent, feeRate, savePending, fastReveal,
   ]);
 
   const handleResume = useCallback(async () => {

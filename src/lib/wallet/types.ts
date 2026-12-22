@@ -67,6 +67,13 @@ export interface WalletAdapter {
   /** Sign a PSBT (handles format conversion internally) */
   signPsbt(options: SignPsbtOptions): Promise<SignPsbtResult>;
 
+  /**
+   * Optional batch signing. Xverse uses its raw provider's
+   * signMultipleTransactions; Unisat uses signPsbts. Falls back to sequential
+   * signPsbt when unsupported.
+   */
+  signMultiplePsbts?(requests: SignPsbtOptions[]): Promise<SignPsbtResult[]>;
+
   /** Broadcast a signed transaction */
   broadcast(psbtOrTx: string): Promise<string>;
 

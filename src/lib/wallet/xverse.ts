@@ -127,6 +127,76 @@ export class XverseAdapter implements WalletAdapter {
     };
   }
 
+  /**
+   * Batch signing through Xverse's raw provider method
+   * `signMultipleTransactions`, which the sats-connect request() surface does
+   * not expose. Falls back to sequential signPsbt.
+   */
+  async signMultiplePsbts(requests: SignPsbtOptions[]): Promise<SignPsbtResult[]> {
+    const win = window as unknown as Record<string, unknown>;
+    const providers = win.XverseProviders as Record<string, unknown> | undefined;
+    const provider = (providers?.BitcoinProvider ?? win.BitcoinProvider) as
+      | {
+          signMultipleTransactions?: (args: {
+            payload: {
+              network: { type: string };
+              message: string;
+              psbts: Array<{
+                psbtBase64: string;
+                inputsToSign: Array<{ address: string; signingIndexes: number[] }>;
+              }>;
+            };
+            onFinish: (result: unknown) => void;
+            onCancel: () => void;
+          }) => void;
+        }
+      | undefined;
+
+    if (!provider || typeof provider.signMultipleTransactions !== "function") {
+      const results: SignPsbtResult[] = [];
+      for (const request of requests) results.push(await this.signPsbt(request));
+      return results;
+    }
+
+    const psbts = requests.map((request) => {
+      const byAddress: Record<string, number[]> = {};
+      for (const input of request.signInputs) {
+        (byAddress[input.address] = byAddress[input.address] || []).push(input.index);
+      }
+      return {
+        psbtBase64: request.psbt,
+        inputsToSign: Object.entries(byAddress).map(([address, signingIndexes]) => ({
+          address,
+          signingIndexes,
+        })),
+      };
+    });
+
+    const result = await new Promise<unknown>((resolve, reject) => {
+      provider.signMultipleTransactions!({
+        payload: {
+          network: { type: "Mainnet" },
+          message: `Sign ${psbts.length} inscription wave${psbts.length === 1 ? "" : "s"}`,
+          psbts,
+        },
+        onFinish: resolve,
+        onCancel: () => reject(new Error("User rejected signing")),
+      });
+    });
+
+    const list = Array.isArray(result)
+      ? result
+      : result && typeof result === "object" && "psbtBase64" in result
+        ? [result]
+        : [];
+    if (list.length !== requests.length) {
+      throw new Error("Your wallet returned fewer signatures than transactions - nothing was broadcast.");
+    }
+    return (list as Array<{ psbtBase64: string }>).map((entry) => ({
+      signedPsbt: entry.psbtBase64,
+    }));
+  }
+
   async broadcast(psbtBase64: string): Promise<string> {
     // Parse the signed PSBT and finalize any unfinalized inputs, then extract
     // the raw transaction and broadcast directly to mempool.space.

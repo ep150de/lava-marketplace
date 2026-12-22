@@ -175,6 +175,22 @@ export class UnisatAdapter implements WalletAdapter {
     };
   }
 
+  async signMultiplePsbts(requests: SignPsbtOptions[]): Promise<SignPsbtResult[]> {
+    const psbtHexs = requests.map((r) => base64ToHex(r.psbt));
+    const options = requests.map((r) => ({
+      autoFinalized: r.autoFinalize ?? false,
+      toSignInputs: r.signInputs.map((input) => ({
+        index: input.index,
+        address: input.address,
+      })),
+    }));
+    const signed = await this.api.signPsbts(psbtHexs, options);
+    if (!Array.isArray(signed) || signed.length !== requests.length) {
+      throw new Error("Your wallet returned fewer signatures than transactions - nothing was broadcast.");
+    }
+    return signed.map((hex) => ({ signedPsbt: hexToBase64(hex) }));
+  }
+
   async broadcast(psbtBase64: string): Promise<string> {
     const psbtHex = base64ToHex(psbtBase64);
     return this.api.pushPsbt(psbtHex);
