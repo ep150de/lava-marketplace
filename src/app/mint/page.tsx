@@ -387,9 +387,9 @@ export default function MintPage() {
         broadcast: false,
         autoFinalize: true,
       };
-      const signedCommit = adapter.signMultiplePsbts
-        ? (await adapter.signMultiplePsbts([commitSignRequest]))[0]
-        : await adapter.signPsbt(commitSignRequest);
+      // Use the standard signPsbt path: Xverse mobile cannot decode the raw
+      // signMultipleTransactions payload (extension-only API shape).
+      const signedCommit = await adapter.signPsbt(commitSignRequest);
 
       // Finalize locally to learn the REAL commit txid before broadcasting.
       const finalizedCommit = finalizePsbt(signedCommit.signedPsbt);
