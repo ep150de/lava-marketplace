@@ -20,7 +20,7 @@ import { useListings } from "@/hooks/useListings";
 import { useFeeRate } from "@/hooks/useFeeRate";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { getInscriptionPreviewUrl, isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
-import { createMintPsbts, finalizeMintReveal, buildCommitRecoveryPsbt, finalizeCommitRecovery, type MintParent } from "@/lib/inscribe";
+import { createMintPsbts, finalizeMintReveal, buildCommitRecoveryPsbt, buildCommitRecoveryFromEnvelope, finalizeCommitRecovery, findParentForCommit, type MintParent } from "@/lib/inscribe";
 import { broadcastTxHex } from "@/lib/bitcoin/broadcast";
 import {
   MINT_COLLECTION_NAME,
@@ -131,6 +131,12 @@ export default function MintPage() {
   const [revealTxid, setRevealTxid] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingMint | null>(null);
   const [legacyPending, setLegacyPending] = useState<LegacyPendingMint | null>(null);
+
+  // Manual commit recovery (when the legacy record is gone)
+  const [recoverCommitInput, setRecoverCommitInput] = useState("");
+  const [recoverParentInput, setRecoverParentInput] = useState("");
+  const [recoverStatus, setRecoverStatus] = useState<string | null>(null);
+  const [recoverPsbt, setRecoverPsbt] = useState<string | null>(null);
   const [waitTick, setWaitTick] = useState(0);
   const [feeInfo, setFeeInfo] = useState<{ commit: number; reveal: number } | null>(null);
 
@@ -457,6 +463,83 @@ export default function MintPage() {
     }
   }, [legacyPending, ordinalsAddress, feeRate]);
 
+  const handleScanParent = useCallback(async () => {
+    if (!recoverCommitInput.trim() || !ordinalsPublicKey || !ordinalsAddress) return;
+    setRecoverStatus("SCANNING CANDIDATES...");
+    setRecoverPsbt(null);
+    try {
+      const candidates = [
+        ...inscriptions.map((i) => i.inscriptionId),
+        ...config.collection.parentInscriptionIds,
+      ];
+      const match = await findParentForCommit({
+        commitTxid: recoverCommitInput.trim(),
+        ordinalsPublicKey,
+        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+        metadata: { collection: MINT_COLLECTION_NAME },
+        candidateParentIds: candidates,
+      });
+      if (!match.matched) {
+        setRecoverStatus(
+          `NO MATCH IN ${match.tried} CANDIDATES. THE PARENT MAY HAVE LEFT YOUR WALLET; PASTE ITS ID BELOW.`
+        );
+        return;
+      }
+      const built = await buildCommitRecoveryFromEnvelope({
+        commitTxid: recoverCommitInput.trim(),
+        ordinalsPublicKey,
+        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+        metadata: { collection: MINT_COLLECTION_NAME },
+        parentInscriptionId: match.parentInscriptionId,
+        destinationAddress: ordinalsAddress,
+        feeRateSatVb: feeRate,
+      });
+      setRecoverPsbt(built.psbtBase64);
+      setRecoverStatus(
+        `MATCHED ${match.parentInscriptionId ? "PARENT " + truncateInscriptionId(match.parentInscriptionId) : "NO PARENT"} AFTER ${match.tried} TRIES. SWEEP ${formatSats(built.destinationValueSats)} SATS (FEE ${formatSats(built.minerFeeSats)}).`
+      );
+    } catch (err) {
+      setRecoverStatus("ERROR: " + (err instanceof Error ? err.message : "scan failed"));
+    }
+  }, [recoverCommitInput, ordinalsPublicKey, ordinalsAddress, inscriptions, feeRate]);
+
+  const handleTryParent = useCallback(async () => {
+    if (!recoverCommitInput.trim() || !ordinalsPublicKey || !ordinalsAddress) return;
+    setRecoverStatus("CHECKING PARENT...");
+    setRecoverPsbt(null);
+    try {
+      const built = await buildCommitRecoveryFromEnvelope({
+        commitTxid: recoverCommitInput.trim(),
+        ordinalsPublicKey,
+        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+        metadata: { collection: MINT_COLLECTION_NAME },
+        parentInscriptionId: recoverParentInput.trim() || undefined,
+        destinationAddress: ordinalsAddress,
+        feeRateSatVb: feeRate,
+      });
+      setRecoverPsbt(built.psbtBase64);
+      setRecoverStatus(
+        `MATCHED. SWEEP ${formatSats(built.destinationValueSats)} SATS (FEE ${formatSats(built.minerFeeSats)}).`
+      );
+    } catch (err) {
+      setRecoverStatus("ERROR: " + (err instanceof Error ? err.message : "no match"));
+    }
+  }, [recoverCommitInput, recoverParentInput, ordinalsPublicKey, ordinalsAddress, feeRate]);
+
+  const handleBroadcastRecovery = useCallback(async () => {
+    if (!recoverPsbt) return;
+    setRecoverStatus("BROADCASTING...");
+    try {
+      const raw = finalizeCommitRecovery(recoverPsbt);
+      const txid = await broadcastTxHex(raw);
+      setRecoverStatus(`RECOVERED: ${txid}`);
+      setRecoverPsbt(null);
+      toast("Commit recovered", "success");
+    } catch (err) {
+      setRecoverStatus("ERROR: " + (err instanceof Error ? err.message : "broadcast failed"));
+    }
+  }, [recoverPsbt]);
+
   const busy = step !== "idle" && step !== "complete" && step !== "error";
   const blocksRemaining = blockHeight !== null ? Math.max(0, MINT_END_BLOCK - blockHeight) : null;
 
@@ -568,6 +651,45 @@ export default function MintPage() {
               DISMISS
             </Button>
           </div>
+        </Panel>
+      )}
+
+      {step === "idle" && (
+        <Panel title="COMMIT RECOVERY (MANUAL)">
+          <div className="text-crt-dim text-[10px] mb-2 leading-relaxed">
+            USE THIS IF A FAILED MINT LEFT A COMMIT OUTPUT UNSPENT AND YOU NO LONGER HAVE THE PENDING RECORD.
+            THE SCRIPT PATH IS DETERMINISTIC FROM YOUR ORDINALS KEY, THE WALL DELEGATE, THE METADATA AND THE PARENT.
+          </div>
+          <div className="flex flex-wrap gap-2 mb-2">
+            <input
+              value={recoverCommitInput}
+              onChange={(e) => setRecoverCommitInput(e.target.value)}
+              placeholder="commit txid"
+              aria-label="Commit transaction ID to recover"
+              className="flex-1 min-w-56 bg-transparent border border-crt-dim text-crt font-mono text-xs px-2 py-1.5 outline-none placeholder:text-crt-border"
+            />
+            <Button variant="ghost" size="sm" onClick={handleScanParent} disabled={!recoverCommitInput.trim()}>
+              SCAN MY INSCRIPTIONS
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-2 mb-2">
+            <input
+              value={recoverParentInput}
+              onChange={(e) => setRecoverParentInput(e.target.value)}
+              placeholder="parent inscription id (optional)"
+              aria-label="Parent inscription ID used at mint time"
+              className="flex-1 min-w-56 bg-transparent border border-crt-dim text-crt font-mono text-xs px-2 py-1.5 outline-none placeholder:text-crt-border"
+            />
+            <Button variant="ghost" size="sm" onClick={handleTryParent} disabled={!recoverCommitInput.trim()}>
+              TRY THIS PARENT
+            </Button>
+          </div>
+          {recoverStatus && <div className="text-crt text-[10px] break-all mb-2">{recoverStatus}</div>}
+          {recoverPsbt && (
+            <Button variant="primary" size="sm" onClick={handleBroadcastRecovery}>
+              BROADCAST RECOVERY
+            </Button>
+          )}
         </Panel>
       )}
 

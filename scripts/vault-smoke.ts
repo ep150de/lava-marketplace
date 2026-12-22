@@ -12,8 +12,11 @@ import {
 import { groupByUtxo } from "../src/lib/psbt/create-bulk-vault-transfer";
 import { validateInscriptionTransfer } from "../src/lib/psbt/validate";
 import {
+  buildCommitRecoveryFromEnvelope,
   buildCommitRecoveryPsbt,
   buildInscriptionEnvelope,
+  deriveCommitForEnvelope,
+  findParentForCommit,
   encodeCbor,
   encodeInscriptionId,
   finalizeCommitRecovery,
@@ -284,6 +287,44 @@ check("address type p2wpkh", addressType("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8
   check(
     "commit recovery witness is [script, controlBlock]",
     parsedRecovery.ins[0].witness.length === 2
+  );
+
+  // Envelope-based recovery (legacy record gone)
+  // A real curve point is required for p2tr (the generator G).
+  const validOwner = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+  const candidateParent = "cc".repeat(32) + "i0";
+  const derived = deriveCommitForEnvelope({
+    ordinalsPublicKey: validOwner,
+    delegateInscriptionId: delegateId,
+    metadata: { collection: "Wall of Entropy" },
+    parentInscriptionId: candidateParent,
+  });
+  const match = await findParentForCommit({
+    commitTxid,
+    ordinalsPublicKey: validOwner,
+    delegateInscriptionId: delegateId,
+    metadata: { collection: "Wall of Entropy" },
+    candidateParentIds: ["dd".repeat(32) + "i0", candidateParent],
+    commitOutput: { scriptHex: derived.outputScriptHex, valueSats: 10822, address: derived.address },
+  });
+  check(
+    "parent scan finds the matching parent",
+    match.matched && match.parentInscriptionId === candidateParent
+  );
+
+  const envelopeRecovery = await buildCommitRecoveryFromEnvelope({
+    commitTxid,
+    ordinalsPublicKey: validOwner,
+    delegateInscriptionId: delegateId,
+    metadata: { collection: "Wall of Entropy" },
+    parentInscriptionId: candidateParent,
+    destinationAddress: derived.address,
+    feeRateSatVb: 2,
+    commitOutput: { scriptHex: derived.outputScriptHex, valueSats: 10822, address: derived.address },
+  });
+  check(
+    "envelope recovery builds a sweep",
+    envelopeRecovery.destinationValueSats > 0 && envelopeRecovery.destinationValueSats < 10822
   );
 
   console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
