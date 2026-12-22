@@ -67,6 +67,7 @@ export default function VaultPage() {
   const [bulkResults, setBulkResults] = useState<BulkResult[]>([]);
   const [vaultQuery, setVaultQuery] = useState("");
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [simpleAck, setSimpleAck] = useState(false);
 
   const [destinationMode, setDestinationMode] = useState<"generated" | "external">("generated");
   const [externalAddress, setExternalAddress] = useState("");
@@ -584,6 +585,20 @@ export default function VaultPage() {
                   : "DEEP: PQSB LEVEL 85. GENERATED AND SOLVED OFFLINE WITH THE ESPRESSO REFERENCE TOOLING; IMPORT THE VAULT HERE."}
             </div>
 
+            {mode === "simple" && (
+              <div className="border border-crt-error p-2 text-[10px] text-crt-error space-y-2">
+                <div>
+                  BEARER SECRET RISK: ONCE YOU BROADCAST THE EXIT, THE PREIMAGE IS PUBLIC AND ANYONE
+                  CAN SPEND THE OUTPUT WITH A HIGHER FEE. USE ONLY FOR SMALL AMOUNTS OR WITH A
+                  PRIVATE RELAY.
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer text-crt">
+                  <input type="checkbox" checked={simpleAck} onChange={(e) => setSimpleAck(e.target.checked)} />
+                  I UNDERSTAND THE BEARER-SECRET RISK
+                </label>
+              </div>
+            )}
+
             {mode === "deep" ? (
               <div className="space-y-2 border border-crt-border/40 p-2">
                 <div className="text-crt-dim">IMPORT PQSB VAULT (FROM THE OFFLINE BUILDER)</div>
@@ -767,7 +782,7 @@ python3 tools/pqsb_app.py    # browser builder on 127.0.0.1
           <div className="flex justify-between"><span className="text-crt-dim">LOCK FEE RATE:</span><span>{effectiveFeeRate} sat/vB (mempool min {minFeeRate})</span></div>
 
           <div className="pt-2">
-            <Button variant="primary" onClick={handleVault} disabled={busy}>
+            <Button variant="primary" onClick={handleVault} disabled={busy || (mode === "simple" && !simpleAck)}>
               {busy ? "PROCESSING..." : "VAULT INSCRIPTION"}
             </Button>
           </div>
