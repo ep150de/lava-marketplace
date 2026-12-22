@@ -131,8 +131,11 @@ function groupFields(pushes: Buffer[]): ParsedEnvelope {
   let current: number | null = null;
 
   for (const push of pushes) {
-    if (push.length === 1 && KNOWN_TAGS.has(push[0])) {
-      current = push[0];
+    // ord encodes the body tag (0) as OP_0, i.e. an empty push.
+    const isTag =
+      push.length === 0 || (push.length === 1 && KNOWN_TAGS.has(push[0]));
+    if (isTag) {
+      current = push.length === 0 ? 0 : push[0];
       if (!fields.has(current)) fields.set(current, []);
     } else if (current !== null) {
       fields.get(current)!.push(push);
