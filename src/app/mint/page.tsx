@@ -577,6 +577,32 @@ export default function MintPage() {
           </div>
         </dl>
 
+        {/* What you get */}
+        <div className="border border-crt-border/40 p-2 mb-3">
+          <div className="text-crt-dim mb-1 text-[10px]">WHAT YOU GET (DELEGATE CONTENT)</div>
+          <div className="h-40 overflow-hidden bg-crt-bg border border-crt-border/30">
+            <iframe
+              src="/inscriptions/wall-of-entropy-10x10.html"
+              title="Wall of Entropy preview"
+              sandbox="allow-scripts allow-same-origin"
+              loading="lazy"
+              className="w-full h-full pointer-events-none"
+            />
+          </div>
+          <div className="text-crt-dim text-[10px] mt-1 flex items-center gap-2 flex-wrap">
+            <span>DELEGATE TARGET</span>
+            <a
+              href={`https://ordinals.com/inscription/${WALL_DELEGATE_INSCRIPTION_ID}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-crt underline"
+            >
+              {truncateInscriptionId(WALL_DELEGATE_INSCRIPTION_ID)}
+            </a>
+            <CopyButton value={WALL_DELEGATE_INSCRIPTION_ID} label="COPY" />
+          </div>
+        </div>
+
         {/* What happens */}
         <div className="border border-crt-border/40 p-2 mb-3 space-y-1 text-[10px]">
           <div className="text-crt-dim mb-1">WHAT HAPPENS WHEN YOU MINT</div>

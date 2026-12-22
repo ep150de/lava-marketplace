@@ -10,6 +10,7 @@ import {
   generateVaultPreimage,
 } from "../src/lib/vault/vault-script";
 import { groupByUtxo } from "../src/lib/psbt/create-bulk-vault-transfer";
+import { validateInscriptionTransfer } from "../src/lib/psbt/validate";
 import {
   buildInscriptionEnvelope,
   encodeCbor,
@@ -185,6 +186,51 @@ check(
   "bulk grouping keeps multiple inscriptions in one UTXO together",
   bulkGroups.length === 2 && bulkGroups[0].inscriptions.length === 2
 );
+
+// FIFO routing safety
+const fifoOk = validateInscriptionTransfer(
+  [{ value: 1000, isOrdinal: true, inscriptionOffset: 10 }, { value: 500, isOrdinal: false, inscriptionOffset: 0 }],
+  [{ value: 1000, purpose: "buyer-ordinal" }, { value: 500, purpose: "buyer-change" }],
+  0, 0
+);
+check("fifo: inscription lands in its output", fifoOk.valid);
+
+const fifoBurn = validateInscriptionTransfer(
+  [{ value: 1000, isOrdinal: true, inscriptionOffset: 950 }],
+  [{ value: 900, purpose: "buyer-ordinal" }],
+  0, 0
+);
+check("fifo: burning the inscription into fees is rejected", !fifoBurn.valid);
+
+const fifoParent = validateInscriptionTransfer(
+  [{ value: 2000, isOrdinal: true, inscriptionOffset: 5 }, { value: 1000, isOrdinal: true, inscriptionOffset: 0 }],
+  [{ value: 2000, purpose: "buyer-ordinal" }, { value: 1000, purpose: "buyer-ordinal" }],
+  0, 0
+);
+check("fifo: parent preserved in output 0", fifoParent.valid);
+
+// Envelope: parent tag and metadata chunking
+const parentEnv = buildInscriptionEnvelope({ parentInscriptionIds: [delegateId], metadata: { blob: "x".repeat(700) } });
+check("envelope encodes parent tag 3", parentEnv.includes(Buffer.from([0x01, 0x03])));
+check(
+  "envelope splits long metadata into multiple tag-5 chunks",
+  parentEnv.toString("hex").split("0105").length - 1 >= 2
+);
+
+// CBOR nested structures
+check("cbor array encoding", encodeCbor([1, "a", true]).toString("hex") === "83016161f5");
+check("cbor nested map encoding", encodeCbor({ a: { b: 2 } }).toString("hex") === "a16161a1616202");
+
+// SLIP-39 128-bit secret round trip
+const s16 = new Uint8Array(16);
+for (let i = 0; i < 16; i++) s16[i] = i;
+const sh16 = splitVaultSecret(s16);
+const back16 = combineVaultShares([sh16[0], sh16[3], sh16[4]]);
+check("slip39: 128-bit secret round trip", Buffer.from(back16).toString("hex") === Buffer.from(s16).toString("hex"));
+
+// Address classification
+check("address type p2tr", addressType("bc1pp8jjn7mhyqzp2qs3jahl848kw2v9lhupu7fdavs9wc3tx4tkja6qd3pfyx") === "p2tr");
+check("address type p2wpkh", addressType("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4") === "p2wpkh");
 
 console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);
