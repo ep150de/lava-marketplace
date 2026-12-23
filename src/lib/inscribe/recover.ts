@@ -286,9 +286,13 @@ export function finalizeCommitRecovery(psbtBase64: string): string {
   psbt.finalizeTaprootInput(0, undefined, (_inputIndex, input) => {
     const leaf = input.tapLeafScript && input.tapLeafScript[0];
     if (!leaf) throw new Error("Missing tapleaf script on commit input");
+    const signature =
+      input.tapScriptSig && input.tapScriptSig.length > 0
+        ? Buffer.from(input.tapScriptSig[0].signature)
+        : undefined;
     return {
       finalScriptWitness: witnessStackToScriptWitness(
-        buildTapscriptWitness(Buffer.from(leaf.script), Buffer.from(leaf.controlBlock))
+        buildTapscriptWitness(Buffer.from(leaf.script), Buffer.from(leaf.controlBlock), signature)
       ),
     };
   });

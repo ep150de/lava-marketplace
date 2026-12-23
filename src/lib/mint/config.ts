@@ -21,4 +21,4 @@ export const MINT_END_BLOCK = 1_000_000;
  * Recovery panels are hidden for now (they made the site feel broken).
  * Recovery data stays in localStorage; nothing is deleted.
  */
-export const MINT_RECOVERY_UI_ENABLED = false;
+export const MINT_RECOVERY_UI_ENABLED = true;

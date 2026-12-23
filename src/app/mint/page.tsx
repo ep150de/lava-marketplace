@@ -611,6 +611,39 @@ export default function MintPage() {
     }
   }, [recoverMatch, adapter, ordinalsAddress, ordinalsPublicKey, feeRate]);
 
+  const handleScriptPathSweep = useCallback(async () => {
+    if (!recoverMatch || !adapter || !ordinalsAddress || !ordinalsPublicKey) return;
+    setRecoverStatus("REQUESTING SCRIPT-PATH SIGNATURE...");
+    try {
+      const built = await buildCommitRecoveryFromEnvelope({
+        commitTxid: recoverMatch.commitTxid,
+        ordinalsPublicKey,
+        delegateInscriptionId: WALL_DELEGATE_INSCRIPTION_ID,
+        metadata: { collection: MINT_COLLECTION_NAME },
+        parentInscriptionId: recoverMatch.parentInscriptionId,
+        destinationAddress: ordinalsAddress,
+        feeRateSatVb: feeRate,
+      });
+      const signed = await adapter.signPsbt({
+        psbt: built.psbtBase64,
+        signInputs: [{ address: ordinalsAddress, index: 0, useTweakedSigner: false }],
+        broadcast: false,
+        autoFinalize: false,
+      });
+      assertTapscriptSignatureKey(
+        signed.signedPsbt,
+        ordinalsPublicKey.length === 66 ? ordinalsPublicKey.slice(2) : ordinalsPublicKey
+      );
+      const raw = finalizeCommitRecovery(signed.signedPsbt);
+      const txid = await broadcastTxHex(raw);
+      setRecoverStatus(`RECOVERED: ${txid}`);
+      setRecoverMatch(null);
+      toast("Commit recovered", "success");
+    } catch (err) {
+      setRecoverStatus("ERROR: " + (err instanceof Error ? err.message : "wallet could not sign"));
+    }
+  }, [recoverMatch, adapter, ordinalsAddress, ordinalsPublicKey, feeRate]);
+
   const handleExportRecoveryPackage = useCallback(async () => {
     if (!recoverMatch || !ordinalsPublicKey) return;
     try {
@@ -881,8 +914,11 @@ export default function MintPage() {
           {recoverMatch && (
             <div className="space-y-2">
               <div className="flex flex-wrap gap-2">
-                <Button variant="primary" size="sm" onClick={handleKeyPathSweep}>
-                  TRY WALLET KEY-PATH SWEEP
+                <Button variant="primary" size="sm" onClick={handleScriptPathSweep}>
+                  SIGN SCRIPT-PATH SWEEP
+                </Button>
+                <Button variant="ghost" size="sm" onClick={handleKeyPathSweep}>
+                  TRY KEY-PATH SWEEP
                 </Button>
                 <Button variant="ghost" size="sm" onClick={handleExportRecoveryPackage}>
                   EXPORT OFFLINE PACKAGE
