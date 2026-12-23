@@ -2,7 +2,8 @@
 
 import React, { useMemo, useState } from "react";
 import InscriptionCard from "./InscriptionCard";
-import { Button, Input, Loader } from "@/components/crt";
+import { Button, Input } from "@/components/crt";
+import { EmptyState, Panel, Skeleton } from "@/components/ui";
 import type { ListingQueryScope, ListingWithNostr } from "@/lib/nostr";
 import type { InscriptionData } from "@/lib/ordinals";
 
@@ -118,6 +119,13 @@ export default function Gallery({
     });
   }, [filteredListings, sortBy]);
 
+  const clearFilters = () => {
+    setSearchQuery("");
+    setContentTypeFilter("all");
+    setPriceBandFilter("all");
+    setProvenanceFilter("all");
+  };
+
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
     contentTypeFilter !== "all" ||
@@ -135,20 +143,20 @@ export default function Gallery({
 
   if (loading) {
     return (
-      <div className="flex justify-center py-12">
-        <Loader text="LOADING INSCRIPTIONS" variant="cursor" />
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+        {Array.from({ length: 10 }).map((_, i) => (
+          <Skeleton key={i} className="aspect-[3/4]" />
+        ))}
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="border border-crt-error p-4 text-center font-mono">
+      <Panel tone="danger" className="text-center">
         <p className="text-crt-error text-sm">ERROR: {error}</p>
-        <p className="text-crt-dim text-xs mt-2">
-          CHECK YOUR CONNECTION AND TRY AGAIN
-        </p>
-      </div>
+        <p className="text-crt-dim text-xs mt-2">CHECK YOUR CONNECTION AND TRY AGAIN</p>
+      </Panel>
     );
   }
 
@@ -237,7 +245,7 @@ export default function Gallery({
         </div>
       </div>
 
-      <div className="mb-4 space-y-3 border border-crt-border/40 p-3">
+      <Panel title="FILTERS" className="mb-4 space-y-3">
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_auto_auto_auto_auto] gap-3 items-end">
           <Input
             label="SEARCH"
@@ -296,12 +304,7 @@ export default function Gallery({
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => {
-              setSearchQuery("");
-              setContentTypeFilter("all");
-              setPriceBandFilter("all");
-              setProvenanceFilter("all");
-            }}
+            onClick={clearFilters}
             disabled={!hasActiveFilters}
             className="h-[34px]"
           >
@@ -316,33 +319,25 @@ export default function Gallery({
             <span>OPEN MARKET FILTERS ACTIVE</span>
           )}
         </div>
-      </div>
+      </Panel>
 
       {/* Grid */}
       {sortedListings.length === 0 ? (
-        <div className="text-center py-12 font-mono">
-          <pre className="text-crt-dim text-xs leading-tight">
- {hasActiveFilters ? `
-  ┌──────────────────────────────┐
-  │                              │
-  │   NO MATCHES FOUND           │
-  │                              │
-  │   TRY WIDER SEARCH OR        │
-  │   CLEAR CURRENT FILTERS      │
-  │                              │
-  └──────────────────────────────┘
-` : `
-  ┌──────────────────────────────┐
-  │                              │
-  │   NO LISTINGS FOUND          │
-  │                              │
-  │   BE THE FIRST TO LIST       │
-  │   ${emptyStateLabel.padEnd(28)}│
-  │                              │
-  └──────────────────────────────┘
-`}
-          </pre>
-        </div>
+        <EmptyState
+          title={hasActiveFilters ? "NO MATCHES FOUND" : "NO LISTINGS FOUND"}
+          hint={
+            hasActiveFilters
+              ? "TRY A WIDER SEARCH OR CLEAR THE CURRENT FILTERS."
+              : `BE THE FIRST TO LIST ${emptyStateLabel}`
+          }
+          action={
+            hasActiveFilters ? (
+              <Button variant="ghost" size="sm" onClick={clearFilters}>
+                CLEAR FILTERS
+              </Button>
+            ) : undefined
+          }
+        />
       ) : viewMode === "grid" ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
           {sortedListings.map((listing) => (

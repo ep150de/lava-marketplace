@@ -114,7 +114,7 @@ async function waitForConfirmation(txid: string, onTick: (n: number) => void): P
 }
 
 export default function MintPage() {
-  const { connected, type: walletType, adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey } = useWallet();
+  const { connected, adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey } = useWallet();
   const { inscriptions, loading: inscriptionsLoading } = useInscriptions("all");
   const { getListingForInscription } = useListings("all");
   const { feeRates } = useFeeRate();
@@ -173,8 +173,6 @@ export default function MintPage() {
   }, [feePreset, customFee]);
   const mintClosed = blockHeight !== null && blockHeight >= MINT_END_BLOCK;
   const configured = Boolean(WALL_DELEGATE_INSCRIPTION_ID);
-  // The reveal requires a tapscript script-path signature; Xverse does not support it.
-  const walletCanSignTapscript = walletType !== "xverse";
 
   useEffect(() => {
     try {
@@ -783,10 +781,11 @@ export default function MintPage() {
               compatMode ? "border-crt text-crt bg-crt/10" : "border-crt-border text-crt-dim hover:border-crt-dim hover:text-crt"
             }`}
           >
-            <div className="text-crt-bright text-[11px]">XVERSE COMPATIBILITY</div>
+            <div className="text-crt-bright text-[11px]">COMPATIBILITY (LEGACY FALLBACK)</div>
             <div className="text-[10px] mt-1 leading-relaxed">
-              BARE ENVELOPE. XVERSE CAN SIGN. NO PARENT. THE COMMIT IS A BEARER OUTPUT DURING THE
-              REVEAL WINDOW - FAST REVEAL IS ENABLED AND A COMPETITIVE FEE IS RECOMMENDED.
+              BARE ENVELOPE, NO OWNER SIGNATURE. USE ONLY IF THE SIGNED MODE FAILS WITH YOUR WALLET.
+              NO PARENT. THE COMMIT IS A BEARER OUTPUT DURING THE REVEAL WINDOW - FAST REVEAL IS
+              ENABLED AND A COMPETITIVE FEE IS RECOMMENDED.
             </div>
           </button>
         </div>
@@ -832,19 +831,7 @@ export default function MintPage() {
         </div>
       </Panel>
 
-      {!walletCanSignTapscript && (
-        <Panel tone="warning">
-          <div className="space-y-1">
-            <div className="text-crt">XVERSE SIGNING CHECK</div>
-            <div className="text-crt-dim text-[10px]">
-              XVERSE HAS SIGNED TAPSCRIPT LEAVES ON OTHER PLATFORMS, BUT ITS DAPP API DOES NOT EXPOSE
-              LEAF-SIGNING OPTIONS. IF THE REVEAL SIGNATURE IS REJECTED, THE MINT ABORTS BEFORE
-              BROADCASTING - NO STRANDED COMMIT. FALLBACKS: UNISAT, AN OFFLINE SIGNER, OR XVERSE
-              COMPATIBILITY MODE (BEARER COMMIT + FAST REVEAL).
-            </div>
-          </div>
-        </Panel>
-      )}
+
       {!configured && (
         <Panel tone="danger">
           <span className="text-crt-error">

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Button, Loader } from "@/components/crt";
+import { Badge, Panel } from "@/components/ui";
 import { BuyModal, ListingForm, GenealogyTree } from "@/components/marketplace";
 import { useListings } from "@/hooks/useListings";
 import { useInscriptions } from "@/hooks/useInscriptions";
@@ -37,7 +38,6 @@ export default function ItemDetailPage() {
   const listingMarketScope: MarketScope = listing?.marketScope === "all-ordinals" ? "all-ordinals" : "lava-lamps";
   const inscriptionMarketScope: MarketScope = inscription?.isCollectionItem ? "lava-lamps" : "all-ordinals";
   const itemTitle = inscription?.isCollectionItem ? config.collection.name.toUpperCase() : "OPEN MARKET ORDINAL";
-  const itemSubtitle = inscription?.isCollectionItem ? "VERIFIED LAVA LAMP" : "OTHER ORDINAL / OPEN MARKET";
 
   // Fetch inscription details
   useEffect(() => {
@@ -149,11 +149,12 @@ export default function ItemDetailPage() {
         <div className="space-y-4 font-mono">
           {/* Title */}
           <div className="border-b border-crt-dim pb-2">
-            <div className="text-crt-bright text-lg">
-              {itemTitle}
-            </div>
-            <div className="text-crt-dim text-xs mt-1">
-              {itemSubtitle} | #{inscription.inscriptionNumber || "???"}
+            <div className="text-crt-bright text-lg">{itemTitle}</div>
+            <div className="flex items-center gap-2 mt-1 text-xs flex-wrap">
+              <Badge tone={inscription.isCollectionItem ? "ok" : "dim"}>
+                {inscription.isCollectionItem ? "VERIFIED LAVA LAMP" : "OPEN MARKET ORDINAL"}
+              </Badge>
+              <span className="text-crt-dim">#{inscription.inscriptionNumber || "???"}</span>
             </div>
           </div>
 
@@ -231,10 +232,7 @@ export default function ItemDetailPage() {
           )}
 
           {/* Inscription details */}
-          <div className="border border-crt-border p-3 space-y-2 text-xs">
-            <div className="text-crt-dim pb-1 border-b border-crt-border/30">
-              INSCRIPTION DETAILS
-            </div>
+          <Panel title="INSCRIPTION DETAILS" className="space-y-2">
             <div className="flex justify-between">
               <span className="text-crt-dim">ID:</span>
               <span className="text-crt">{truncateInscriptionId(inscriptionId, 12)}</span>
@@ -265,26 +263,26 @@ export default function ItemDetailPage() {
                 <span className="text-crt">{truncateAddress(inscription.address, 6)}</span>
               </div>
             )}
-          </div>
+          </Panel>
 
           {/* Genealogy */}
           <GenealogyTree inscriptionId={inscriptionId} initialGenealogy={genealogy} />
 
           {/* Collection info */}
-          <div className="border border-crt-border/30 p-3 text-xs">
+          <Panel title="MARKET" className="space-y-1">
             <div className="text-crt-dim">
-              MARKET: {inscription.isCollectionItem ? config.collection.name : "OTHER ORDINALS"}
+              {inscription.isCollectionItem ? config.collection.name : "OTHER ORDINALS"}
             </div>
             {inscription.isCollectionItem ? (
-              <div className="text-crt-dim mt-1">
+              <div className="text-crt-dim">
                 ARTIST: {config.collection.artist} | SUPPLY: {config.collection.totalSupply.toLocaleString()}
               </div>
             ) : (
-              <div className="text-crt-dim mt-1">
+              <div className="text-crt-dim">
                 OPEN-MARKET LISTING USING SHARED NOSTR + PSBT MARKET FORMAT
               </div>
             )}
-          </div>
+          </Panel>
         </div>
       </div>
 
