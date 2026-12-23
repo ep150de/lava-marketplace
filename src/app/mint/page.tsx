@@ -65,7 +65,6 @@ type Step =
   | "building"
   | "signing-commit"
   | "broadcasting-commit"
-  | "awaiting-commit"
   | "signing-reveal"
   | "broadcasting-reveal"
   | "complete"
@@ -76,7 +75,6 @@ const STEP_LABELS: Record<Step, string> = {
   building: "BUILDING COMMIT + REVEAL",
   "signing-commit": "SIGN COMMIT IN WALLET",
   "broadcasting-commit": "BROADCASTING COMMIT",
-  "awaiting-commit": "WAITING FOR COMMIT CONFIRMATION",
   "signing-reveal": "SIGN REVEAL IN WALLET",
   "broadcasting-reveal": "BROADCASTING REVEAL",
   complete: "MINT COMPLETE",
@@ -91,27 +89,6 @@ const MINT_STEPS = [
   { key: "reveal", label: "REVEAL" },
   { key: "done", label: "DONE" },
 ];
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitForConfirmation(txid: string, onTick: (n: number) => void): Promise<void> {
-  for (let i = 0; i < 60; i++) {
-    onTick(i);
-    try {
-      const res = await fetch(`https://mempool.space/api/tx/${txid}`, { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.status?.confirmed) return;
-      }
-    } catch {
-      // transient network error: keep waiting
-    }
-    await sleep(10000);
-  }
-  throw new Error("Commit not confirmed after 10 minutes. Use RESUME later.");
-}
 
 export default function MintPage() {
   const { connected, adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey } = useWallet();
@@ -141,13 +118,7 @@ export default function MintPage() {
   const [recoverStatus, setRecoverStatus] = useState<string | null>(null);
   const [recoverMatch, setRecoverMatch] = useState<{ commitTxid: string; parentInscriptionId?: string } | null>(null);
   const [signedRecoveryInput, setSignedRecoveryInput] = useState("");
-  const [waitTick, setWaitTick] = useState(0);
   const [feeInfo, setFeeInfo] = useState<{ commit: number; reveal: number } | null>(null);
-  const [fastReveal, setFastReveal] = useState(false);
-  // SIGNED: owner signature in the commit leaf (no bearer window, parent OK).
-  // COMPAT: bare envelope so Xverse can sign (bearer window, no parent).
-  const [commitMode, setCommitMode] = useState<"signed" | "compat">("signed");
-  const compatMode = commitMode === "compat";
 
   const [feePreset, setFeePreset] = useState<"economy" | "normal" | "fast" | "custom">("economy");
   const [customFee, setCustomFee] = useState("");
@@ -254,17 +225,10 @@ export default function MintPage() {
     if (!connected) return 0;
     if (step === "complete") return 5;
     if (step === "signing-reveal" || step === "broadcasting-reveal") return 4;
-    if (
-      pending ||
-      step === "signing-commit" ||
-      step === "broadcasting-commit" ||
-      step === "awaiting-commit"
-    ) {
-      return 3;
-    }
+    if (step === "signing-commit" || step === "broadcasting-commit") return 3;
     if (step === "building") return 2;
     return parentEnabled && !selectedParent ? 1 : 2;
-  }, [connected, step, pending, parentEnabled, selectedParent]);
+  }, [connected, step, parentEnabled, selectedParent]);
 
   const broadcastReveal = useCallback(
     async (params: PendingMint) => {
@@ -378,7 +342,6 @@ export default function MintPage() {
         postageSats: MINT_POSTAGE_SATS,
         artistFeeSats: MINT_PRICE_SATS,
         feeRateSatVb: feeRate,
-        requireCommitSignature: !compatMode,
       };
 
       // Server builds the commit (same code, centralized like the competition).
@@ -425,12 +388,10 @@ export default function MintPage() {
           autoFinalize: false,
         });
         signedReveal = signed.signedPsbt;
-        if (!compatMode) {
-          assertTapscriptSignatureKey(
-            signedReveal,
-            ordinalsPublicKey.length === 66 ? ordinalsPublicKey.slice(2) : ordinalsPublicKey
-          );
-        }
+        assertTapscriptSignatureKey(
+          signedReveal,
+          ordinalsPublicKey.length === 66 ? ordinalsPublicKey.slice(2) : ordinalsPublicKey
+        );
       }
 
       const pendingMint: PendingMint = {
@@ -438,7 +399,6 @@ export default function MintPage() {
         commitTxid: finalizedCommit.txid,
         commitValueSats: commitData.commitValueSats,
         metadata: { collection: MINT_COLLECTION_NAME },
-        requireCommitSignature: !compatMode,
         parent,
         ordinalsAddress,
         ordinalsPublicKey,
@@ -455,9 +415,6 @@ export default function MintPage() {
       await broadcastTxHex(finalizedCommit.txHex);
       setCommitTxid(finalizedCommit.txid);
 
-      setStep("awaiting-commit");
-      if (!fastReveal) await waitForConfirmation(finalizedCommit.txid, setWaitTick);
-
       setStep("broadcasting-reveal");
       const reveal = await broadcastTxHex(finalizeMintReveal(signedReveal));
       setRevealTxid(reveal);
@@ -472,7 +429,7 @@ export default function MintPage() {
     }
   }, [
     adapter, ordinalsAddress, ordinalsPublicKey, paymentAddress, paymentPublicKey,
-    mintClosed, parentEnabled, selectedParent, feeRate, savePending, fastReveal, compatMode,
+    mintClosed, parentEnabled, selectedParent, feeRate, savePending,
   ]);
 
   const handleResume = useCallback(async () => {
@@ -484,8 +441,6 @@ export default function MintPage() {
     setError(null);
     try {
       setCommitTxid(pending.commitTxid);
-      setStep("awaiting-commit");
-      await waitForConfirmation(pending.commitTxid, setWaitTick);
       await broadcastReveal(pending);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Resume failed";
@@ -750,47 +705,6 @@ export default function MintPage() {
         <Stat label="MINT ENDS" value={`BLOCK ${MINT_END_BLOCK.toLocaleString()}`} />
       </StatBar>
 
-      <Panel
-        title="COMMIT MODE"
-        tone={compatMode ? "warning" : "default"}
-        right={<Badge tone={compatMode ? "warn" : "ok"}>{compatMode ? "BEARER COMMIT" : "SIGNED COMMIT"}</Badge>}
-      >
-        <div className="grid gap-2 md:grid-cols-2">
-          <button
-            onClick={() => setCommitMode("signed")}
-            aria-pressed={!compatMode}
-            className={`text-left border p-2 cursor-pointer transition-all ${
-              !compatMode ? "border-crt text-crt bg-crt/10" : "border-crt-border text-crt-dim hover:border-crt-dim hover:text-crt"
-            }`}
-          >
-            <div className="text-crt-bright text-[11px]">SIGNED COMMIT [DEFAULT]</div>
-            <div className="text-[10px] mt-1 leading-relaxed">
-              OWNER SIGNATURE IN THE LEAF. NO BEARER WINDOW. REQUIRES A WALLET THAT CAN SIGN THE
-              TAPSCRIPT LEAF (UNISAT OR AN OFFLINE SIGNER). SUPPORTS PARENT MINTING.
-            </div>
-          </button>
-          <button
-            onClick={() => {
-              setCommitMode("compat");
-              setFastReveal(true);
-              setParentEnabled(false);
-              setSelectedParent(null);
-            }}
-            aria-pressed={compatMode}
-            className={`text-left border p-2 cursor-pointer transition-all ${
-              compatMode ? "border-crt text-crt bg-crt/10" : "border-crt-border text-crt-dim hover:border-crt-dim hover:text-crt"
-            }`}
-          >
-            <div className="text-crt-bright text-[11px]">COMPATIBILITY (LEGACY FALLBACK)</div>
-            <div className="text-[10px] mt-1 leading-relaxed">
-              BARE ENVELOPE, NO OWNER SIGNATURE. USE ONLY IF THE SIGNED MODE FAILS WITH YOUR WALLET.
-              NO PARENT. THE COMMIT IS A BEARER OUTPUT DURING THE REVEAL WINDOW - FAST REVEAL IS
-              ENABLED AND A COMPETITIVE FEE IS RECOMMENDED.
-            </div>
-          </button>
-        </div>
-      </Panel>
-
       <Panel title="MINER FEE RATE">
         <div className="flex flex-wrap items-center gap-1.5">
           {([
@@ -949,11 +863,10 @@ export default function MintPage() {
         <Panel
           title="1 / PARENT (OPTIONAL)"
           right={
-            <label className={`flex items-center gap-2 ${compatMode ? "text-crt-border cursor-not-allowed" : "text-crt cursor-pointer"}`}>
+            <label className="flex items-center gap-2 text-crt cursor-pointer">
               <input
                 type="checkbox"
                 checked={parentEnabled}
-                disabled={compatMode}
                 onChange={(e) => {
                   setParentEnabled(e.target.checked);
                   if (!e.target.checked) setSelectedParent(null);
@@ -967,12 +880,6 @@ export default function MintPage() {
             YOUR PARENT IS SPENT AND RETURNED TO YOU IN THE SAME TRANSACTION (EXACT VALUE), ALONGSIDE THE NEW CHILD.
             THIS MAKES THE MINT LARGER, SO FEES ARE HIGHER.
           </p>
-          {compatMode && (
-            <div className="border border-crt-border p-2 mb-2 text-[10px] text-crt">
-              PARENT MINTING IS DISABLED IN XVERSE COMPATIBILITY MODE. IT REQUIRES THE SIGNATURE-GATED COMMIT
-              (UNISAT OR AN OFFLINE SIGNER).
-            </div>
-          )}
 
           {parentEnabled ? (
             <>
@@ -1206,18 +1113,7 @@ export default function MintPage() {
           )}
         </div>
 
-        <label className="flex items-start gap-2 text-[10px] text-crt-dim cursor-pointer mb-2">
-          <input
-            type="checkbox"
-            checked={fastReveal}
-            onChange={(e) => setFastReveal(e.target.checked)}
-            className="mt-0.5"
-          />
-          <span>
-            FAST REVEAL: BROADCAST THE REVEAL IMMEDIATELY, SPENDING THE UNCONFIRMED COMMIT.
-            SAVES ~10 MINUTES BUT THE REVEAL DIES IF THE COMMIT IS DROPPED OR REPLACED.
-          </span>
-        </label>
+
 
         <Button
           variant="primary"
@@ -1231,11 +1127,6 @@ export default function MintPage() {
           {busy && (
             <div className="space-y-1">
               <Loader text={STEP_LABELS[step]} variant="cursor" />
-              {step === "awaiting-commit" && (
-                <div className="text-crt-dim text-[10px]">
-                  COMMIT CONFIRMATION CHECK {waitTick + 1}/60 (ABOUT 10 MIN MAX)
-                </div>
-              )}
             </div>
           )}
           {step === "error" && <div className="text-crt-error">ERROR: {error}</div>}
