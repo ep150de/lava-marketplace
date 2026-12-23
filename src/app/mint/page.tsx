@@ -20,7 +20,7 @@ import { useListings } from "@/hooks/useListings";
 import { useFeeRate } from "@/hooks/useFeeRate";
 import { useMarketplaceContext } from "@/context/MarketplaceContext";
 import { getInscriptionPreviewUrl, isCollectionInscription, type InscriptionData } from "@/lib/ordinals";
-import { assertTapscriptSignatureKey, finalizeMintReveal, buildCommitRecoveryPsbt, buildKeyPathSweepPsbt, deriveCommitForEnvelope, finalizeCommitRecovery, finalizeKeyPathSweep, findParentForCommit, tapleafMerkleRoot, type MintParent } from "@/lib/inscribe";
+import { assertTapscriptSignatureKey, finalizeMintReveal, buildCommitRecoveryFromEnvelope, buildCommitRecoveryPsbt, buildKeyPathSweepPsbt, deriveCommitForEnvelope, finalizeCommitRecovery, finalizeKeyPathSweep, findParentForCommit, tapleafMerkleRoot, type MintParent } from "@/lib/inscribe";
 import { broadcastTxHex } from "@/lib/bitcoin/broadcast";
 import { finalizePsbt } from "@/lib/psbt/finalize";
 import {
