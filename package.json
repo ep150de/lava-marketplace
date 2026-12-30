@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx scripts/vault-smoke.ts"
+    "test": "tsx scripts/vault-smoke.ts && tsx scripts/regression.ts",
+    "smoke:routes": "node scripts/route-smoke.mjs"
   },
   "dependencies": {
     "@bitcoinerlab/secp256k1": "^1.2.0",
