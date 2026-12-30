@@ -10,6 +10,12 @@ import {
   generateVaultPreimage,
 } from "../src/lib/vault/vault-script";
 import { groupByUtxo } from "../src/lib/psbt/create-bulk-vault-transfer";
+import {
+  buildVaultExit,
+  estimateVaultExit,
+  finalizeVaultExit,
+  parseRecoveryCard,
+} from "../src/lib/psbt/create-vault-exit";
 import { validateInscriptionTransfer } from "../src/lib/psbt/validate";
 import {
   assertTapscriptSignatureKey,
@@ -389,6 +395,124 @@ check("address type p2wpkh", addressType("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8
   check(
     "key-path sweep finalizes to a one-item witness",
     parsedKp.ins[0].witness.length === 1 && Buffer.from(parsedKp.ins[0].witness[0]).length === 64
+  );
+
+  // ---------- Guided UNVAULT ----------
+  // SIMPLE: no signature; raw tx witness = [preimage, script]
+  const simpleVault = buildVaultScript({ mode: "simple", preimage });
+  const exitDest = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+  const simpleExit = buildVaultExit({
+    mode: "simple",
+    witnessScriptHex: simpleVault.witnessScriptHex,
+    preimageHex: simpleVault.preimageHex,
+    vaultUtxo: { txid: "12".repeat(32), vout: 1, value: 1000, offset: 0 },
+    destinationAddress: exitDest,
+    feeRateSatVb: 2,
+  });
+  const simpleExitTx = simpleExit.rawTxHex ? bitcoin.Transaction.fromHex(simpleExit.rawTxHex) : null;
+  check(
+    "simple exit builds a raw tx with witness [preimage, script]",
+    !!simpleExitTx &&
+      !simpleExit.requiresSignature &&
+      simpleExitTx.ins[0].witness.length === 2 &&
+      Buffer.from(simpleExitTx.ins[0].witness[0]).toString("hex") === simpleVault.preimageHex &&
+      Buffer.from(simpleExitTx.ins[0].witness[1]).toString("hex") === simpleVault.witnessScriptHex
+  );
+  check(
+    "simple exit pays destination = vault value - fee",
+    !!simpleExitTx && Number(simpleExitTx.outs[0].value) === simpleExit.destinationValueSats
+  );
+
+  // STANDARD (before locktime): witness = [sig, preimage, 1, script]
+  const standardVault = buildVaultScript({
+    mode: "standard",
+    preimage,
+    ownerPubkey: owner,
+    recoveryLocktime: 1_900_000_000,
+  });
+  const standardParams = {
+    mode: "standard" as const,
+    witnessScriptHex: standardVault.witnessScriptHex,
+    preimageHex: standardVault.preimageHex,
+    vaultUtxo: { txid: "34".repeat(32), vout: 0, value: 2000, offset: 0 },
+    destinationAddress: exitDest,
+    feeRateSatVb: 2,
+    recoveryLocktime: 1_900_000_000,
+    currentBlockHeight: 900_000,
+  };
+  const standardEst = estimateVaultExit(standardParams);
+  check("standard exit fee estimate is sane", standardEst.destinationValueSats > 0 && standardEst.minerFeeSats > 0);
+  const standardExit = buildVaultExit(standardParams);
+  check("standard exit requires a signature", standardExit.requiresSignature && !!standardExit.psbtBase64);
+  const stdPsbt = bitcoin.Psbt.fromBase64(standardExit.psbtBase64!);
+  check("standard exit PSBT carries the witnessScript", !!stdPsbt.data.inputs[0].witnessScript);
+  stdPsbt.data.inputs[0].partialSig = [
+    { pubkey: Buffer.from(owner), signature: Buffer.alloc(64, 9) },
+  ];
+  const stdFinal = finalizeVaultExit(stdPsbt.toBase64(), {
+    mode: "standard",
+    preimageHex: standardVault.preimageHex,
+  });
+  const stdTx = bitcoin.Transaction.fromHex(stdFinal.rawTxHex);
+  check(
+    "standard exit witness is [sig, preimage, 1, script]",
+    stdTx.ins[0].witness.length === 4 &&
+      Buffer.from(stdTx.ins[0].witness[1]).toString("hex") === standardVault.preimageHex &&
+      Buffer.from(stdTx.ins[0].witness[2]).toString("hex") === "01" &&
+      Buffer.from(stdTx.ins[0].witness[3]).toString("hex") === standardVault.witnessScriptHex
+  );
+
+  // STANDARD emergency exit (after locktime): witness = [sig, empty, script]
+  const emergencyParams = {
+    ...standardParams,
+    recoveryLocktime: 500_000_001,
+    emergency: true,
+    currentBlockHeight: 900_000,
+  };
+  const emergencyExit = buildVaultExit(emergencyParams);
+  const emPsbt = bitcoin.Psbt.fromBase64(emergencyExit.psbtBase64!);
+  emPsbt.data.inputs[0].partialSig = [
+    { pubkey: Buffer.from(owner), signature: Buffer.alloc(64, 7) },
+  ];
+  const emFinal = finalizeVaultExit(emPsbt.toBase64(), {
+    mode: "standard",
+    preimageHex: standardVault.preimageHex,
+    emergency: true,
+  });
+  const emTx = bitcoin.Transaction.fromHex(emFinal.rawTxHex);
+  check(
+    "emergency exit witness is [sig, empty, script]",
+    emTx.ins[0].witness.length === 3 &&
+      Buffer.from(emTx.ins[0].witness[1]).length === 0
+  );
+  check("emergency exit sets nLockTime", emTx.locktime === 500_000_001);
+
+  let futureEmergencyRejected = false;
+  try {
+    buildVaultExit({ ...standardParams, emergency: true });
+  } catch {
+    futureEmergencyRejected = true;
+  }
+  check("emergency exit rejected before locktime", futureEmergencyRejected);
+
+  // Recovery card parsing
+  const card = [
+    "LAVA LAMPS QUANTUM VAULT RECOVERY CARD",
+    "VAULT ADDRESS:  " + standardVault.address,
+    "MODE:           STANDARD",
+    "PREIMAGE HEX:   " + standardVault.preimageHex,
+    "SCRIPT HASH:    " + standardVault.witnessScriptHash,
+    "EXIT LOCKTIME:  1900000000",
+    "  1. " + shares[0],
+  ].join("\n");
+  const parsedCard = parseRecoveryCard(card);
+  check(
+    "recovery card parses address, mode, preimage, locktime",
+    parsedCard.vaultAddress === standardVault.address &&
+      parsedCard.mode === "standard" &&
+      parsedCard.preimageHex === standardVault.preimageHex &&
+      parsedCard.locktime === 1_900_000_000 &&
+      parsedCard.shares.length === 1
   );
 
   console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);

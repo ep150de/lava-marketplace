@@ -28,6 +28,7 @@ import {
 } from "@/lib/vault";
 import { createVaultTransferPsbt } from "@/lib/psbt/create-vault-transfer";
 import { createBulkVaultTransferPsbt } from "@/lib/psbt/create-bulk-vault-transfer";
+import VaultExitPanel from "@/components/vault/VaultExitPanel";
 import { formatBtc, formatSats, truncateInscriptionId } from "@/utils/format";
 
 type Step = "idle" | "building" | "signing" | "broadcasting" | "complete" | "error";
@@ -68,6 +69,7 @@ export default function VaultPage() {
   const [vaultQuery, setVaultQuery] = useState("");
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [simpleAck, setSimpleAck] = useState(false);
+  const [vaultView, setVaultView] = useState<"vault" | "exit">("vault");
 
   const [destinationMode, setDestinationMode] = useState<"generated" | "external">("generated");
   const [externalAddress, setExternalAddress] = useState("");
@@ -408,8 +410,32 @@ export default function VaultPage() {
     <div className="space-y-4 font-mono text-xs">
       <PageHeader
         title="QUANTUM VAULT"
-        subtitle="MOVE ORDINALS INTO A P2WSH VAULT THAT EXPOSES NO PUBLIC KEY ON-CHAIN"
+        subtitle="MOVE ORDINALS INTO A P2WSH VAULT OR EXIT ONE THAT EXPOSES NO PUBLIC KEY ON-CHAIN"
       />
+
+      <div className="flex items-center gap-2 font-mono text-xs" role="tablist" aria-label="Vault action">
+        <button
+          role="tab"
+          aria-selected={vaultView === "vault"}
+          onClick={() => setVaultView("vault")}
+          className={`px-3 py-1 border cursor-pointer ${vaultView === "vault" ? "bg-crt text-crt-bg border-crt" : "border-crt-border text-crt-dim hover:text-crt hover:border-crt-dim"}`}
+        >
+          VAULT IN
+        </button>
+        <button
+          role="tab"
+          aria-selected={vaultView === "exit"}
+          onClick={() => setVaultView("exit")}
+          className={`px-3 py-1 border cursor-pointer ${vaultView === "exit" ? "bg-crt text-crt-bg border-crt" : "border-crt-border text-crt-dim hover:text-crt hover:border-crt-dim"}`}
+        >
+          UNVAULT
+        </button>
+      </div>
+
+      {vaultView === "exit" ? (
+        <VaultExitPanel />
+      ) : (
+        <>
 
       {/* Holding address exposure */}
       {exposure && (
@@ -796,6 +822,8 @@ python3 tools/pqsb_app.py    # browser builder on 127.0.0.1
             </div>
           )}
         </div>
+      )}
+        </>
       )}
     </div>
   );
