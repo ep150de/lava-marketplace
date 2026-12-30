@@ -458,7 +458,7 @@ export default function AdminPage() {
         </Button>
         <div className="flex items-center gap-3">
           {saved && (
-            <span className="text-green-500 text-xs">SAVED!</span>
+            <span className="text-crt-ok text-xs">SAVED!</span>
           )}
           <Button variant="primary" onClick={saveOverrides}>
             SAVE OVERRIDES

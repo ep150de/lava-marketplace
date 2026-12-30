@@ -13,7 +13,7 @@ const tones: Record<BadgeTone, string> = {
   default: "border-crt text-crt",
   dim: "border-crt-dim text-crt-dim",
   bright: "border-crt-bright text-crt-bright",
-  ok: "border-green-500 text-green-500",
+  ok: "border-crt-ok text-crt-ok",
   warn: "border-crt text-crt",
   danger: "border-crt-error text-crt-error",
 };

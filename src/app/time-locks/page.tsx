@@ -125,7 +125,7 @@ export default function TimeLocksPage() {
           )}
           {categorized.expired > 0 && (
             <span className="text-crt-dim">
-              EXPIRED: <span className="text-green-500">{categorized.expired}</span>
+              EXPIRED: <span className="text-crt-ok">{categorized.expired}</span>
             </span>
           )}
           {categorized.unlocked > 0 && (

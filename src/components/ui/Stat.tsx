@@ -11,7 +11,7 @@ interface StatProps {
 const valueTones = {
   default: "text-crt",
   bright: "text-crt-bright",
-  ok: "text-green-500",
+  ok: "text-crt-ok",
   danger: "text-crt-error",
   dim: "text-crt-dim",
 };

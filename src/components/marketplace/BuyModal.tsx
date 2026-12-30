@@ -265,7 +265,7 @@ export default function BuyModal({
             {/* Complete */}
             {step === "complete" && txid && (
               <div className="space-y-2">
-                <div className="text-green-500 text-xs font-mono">
+                <div className="text-crt-ok text-xs font-mono">
                   &gt; PURCHASE COMPLETE!
                 </div>
                 <div className="text-crt-dim text-xs font-mono">

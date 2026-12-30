@@ -18,7 +18,7 @@ export function toast(message: string, tone: ToastTone = "default"): void {
 
 const tones: Record<ToastTone, string> = {
   default: "border-crt text-crt",
-  success: "border-green-500 text-green-500",
+  success: "border-crt-ok text-crt-ok",
   error: "border-crt-error text-crt-error",
 };
 

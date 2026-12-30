@@ -51,7 +51,7 @@ export default function StatusBar({
                 ({walletType.toUpperCase()})
               </span>
             )}
-            <span className="text-green-500">●</span>
+            <span className="text-crt-ok">●</span>
           </>
         ) : (
           <span className="text-crt-dim">
@@ -65,7 +65,7 @@ export default function StatusBar({
         {/* Nostr status */}
         <span className="flex items-center gap-1" title={`Nostr: ${nostrConnected ? `${nostrRelayCount} relays connected` : 'Disconnected'}`}>
           <span className="text-crt-dim hidden sm:inline">NOSTR:</span>
-          <span className={nostrConnected ? "text-green-500" : "text-red-500"}>
+          <span className={nostrConnected ? "text-crt-ok" : "text-crt-error"}>
             {nostrConnected ? "●" : "○"}
           </span>
         </span>

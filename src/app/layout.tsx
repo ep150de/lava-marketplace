@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import ClientLayout from "./ClientLayout";
+import { THEME_PREPAINT_SCRIPT } from "@/lib/theme/themes";
 
 export const metadata: Metadata = {
   title: "LAVA TERMINAL — Bitcoin Lava Lamps: Wall of Entropy Marketplace",
@@ -30,7 +31,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_PREPAINT_SCRIPT }} />
+      </head>
       <body className="font-mono">
         <ClientLayout>{children}</ClientLayout>
       </body>

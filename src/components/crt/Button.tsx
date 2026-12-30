@@ -26,7 +26,7 @@ export default function Button({
     secondary:
       "border border-crt-dim text-crt-dim hover:border-crt hover:text-crt active:bg-crt-dim active:text-crt-bg",
     danger:
-      "border-2 border-crt-error text-crt-error hover:bg-crt-error hover:text-crt-bg active:bg-red-600 active:text-crt-bg",
+      "border-2 border-crt-error text-crt-error hover:bg-crt-error hover:text-crt-bg active:opacity-80 active:text-crt-bg",
     ghost:
       "border border-transparent text-crt-dim hover:text-crt hover:border-crt-dim",
   };

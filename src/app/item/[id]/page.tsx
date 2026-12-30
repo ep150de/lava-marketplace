@@ -167,7 +167,7 @@ export default function ItemDetailPage() {
                   <span className="text-crt-error text-xs">UTXO SPENT</span>
                 )}
                 {utxoValid === true && (
-                  <span className="text-green-500 text-xs">VERIFIED</span>
+                  <span className="text-crt-ok text-xs">VERIFIED</span>
                 )}
               </div>
               <div className="text-crt-bright text-2xl text-glow">

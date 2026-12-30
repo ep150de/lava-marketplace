@@ -525,7 +525,7 @@ export default function TimelockForm({
 
             {step === "complete" && (
               <div className="space-y-2">
-                <div className="text-green-500 text-xs font-mono">
+                <div className="text-crt-ok text-xs font-mono">
                   &gt; TIMELOCK CREATED SUCCESSFULLY!
                 </div>
                 {txid && (

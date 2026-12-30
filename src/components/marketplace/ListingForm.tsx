@@ -155,7 +155,7 @@ export default function ListingForm({
           <div className="space-y-2">
             <div
               className={`text-xs font-mono ${
-                step === "error" ? "text-crt-error" : step === "complete" ? "text-green-500" : "text-crt"
+                step === "error" ? "text-crt-error" : step === "complete" ? "text-crt-ok" : "text-crt"
               }`}
             >
               {stepMessages[step]}

@@ -6,4 +6,5 @@ export { default as EmptyState } from "./EmptyState";
 export { default as Skeleton } from "./Skeleton";
 export { default as Stepper } from "./Stepper";
 export { default as CopyButton } from "./CopyButton";
+export { default as ThemeSwitcher } from "./ThemeSwitcher";
 export { toast, Toaster } from "./Toast";

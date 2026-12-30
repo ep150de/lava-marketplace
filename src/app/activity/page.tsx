@@ -66,7 +66,7 @@ export default function ActivityPage() {
             >
               <div className="col-span-1">
                 {event.type === "SOLD" ? (
-                  <span className="text-green-400 border border-green-400/60 px-1 text-[10px]">
+                  <span className="text-crt-ok border border-crt-ok/60 px-1 text-[10px]">
                     SOLD
                   </span>
                 ) : (
@@ -78,7 +78,7 @@ export default function ActivityPage() {
               <div className="col-span-3 text-crt-bright truncate">
                 {truncateInscriptionId(event.listing.inscriptionId)}
               </div>
-              <div className={`col-span-2 ${event.type === "SOLD" ? "text-green-400" : "text-crt text-glow"}`}>
+              <div className={`col-span-2 ${event.type === "SOLD" ? "text-crt-ok" : "text-crt text-glow"}`}>
                 {formatBtc(event.listing.priceSats)} BTC
               </div>
               <div className="col-span-3 text-crt-dim truncate">
@@ -87,7 +87,7 @@ export default function ActivityPage() {
                     <div className="text-crt-dim truncate">
                       {truncateAddress(event.listing.sellerAddress, 6)}
                     </div>
-                    <div className="text-green-400/70 truncate text-[10px]">
+                    <div className="text-crt-ok/70 truncate text-[10px]">
                       → {truncateAddress(event.saleDetails.buyerAddress, 6)}
                     </div>
                   </>

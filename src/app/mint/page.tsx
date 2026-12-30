@@ -1090,7 +1090,7 @@ export default function MintPage() {
           {parentEnabled && selectedParent && (
             <div className="flex justify-between gap-2">
               <span className="text-crt-dim">OUTPUT 0</span>
-              <span className="text-green-500">YOUR PARENT LAMP RETURNS TO YOU ({formatSats(selectedParent.outputValue)} SATS)</span>
+              <span className="text-crt-ok">YOUR PARENT LAMP RETURNS TO YOU ({formatSats(selectedParent.outputValue)} SATS)</span>
             </div>
           )}
           <div className="flex justify-between gap-2">
@@ -1131,7 +1131,7 @@ export default function MintPage() {
           )}
           {step === "error" && <div className="text-crt-error">ERROR: {error}</div>}
           {step === "complete" && revealTxid && (
-            <div className="text-green-500 space-y-1">
+            <div className="text-crt-ok space-y-1">
               <div>MINT COMPLETE!</div>
               <div className="flex items-center gap-2">
                 <span>REVEAL {revealTxid.slice(0, 16)}...</span>

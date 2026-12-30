@@ -17,7 +17,7 @@ export default function WalletBadge({ className = "" }: WalletBadgeProps) {
     <div className={`font-mono text-xs ${className}`}>
       <div className="border border-crt-dim px-3 py-2 space-y-1">
         <div className="flex items-center gap-2">
-          <span className="text-green-500">&#9679;</span>
+          <span className="text-crt-ok">&#9679;</span>
           <span className="text-crt-bright">{type?.toUpperCase()}</span>
           <span className="text-crt-dim">CONNECTED</span>
         </div>

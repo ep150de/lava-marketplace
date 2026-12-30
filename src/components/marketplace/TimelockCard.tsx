@@ -70,7 +70,7 @@ export default function TimelockCard({
 
   const statusClasses: Record<TimelockStatus, string> = {
     LOCKED: "text-crt border-crt",
-    EXPIRED: "text-green-500 border-green-500",
+    EXPIRED: "text-crt-ok border-crt-ok",
     UNLOCKED: "text-crt-dim border-crt-dim",
   };
 
@@ -125,7 +125,7 @@ export default function TimelockCard({
         {/* Locktime */}
         <div className="flex justify-between">
           <span className="text-crt-dim">UNLOCK {isBlockHeightLocktime(timelock.locktime) ? "BLOCK" : "DATE"}:</span>
-          <span className={`${status === "EXPIRED" ? "text-green-500" : "text-crt-bright"} ${statusGlow[status]}`}>
+          <span className={`${status === "EXPIRED" ? "text-crt-ok" : "text-crt-bright"} ${statusGlow[status]}`}>
             {formatLocktime(timelock.locktime)}
           </span>
         </div>

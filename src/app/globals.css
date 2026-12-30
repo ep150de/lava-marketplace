@@ -8,19 +8,87 @@
    ============================================ */
 
 /* --- CSS Custom Properties (White-label friendly) --- */
-:root {
+:root,
+[data-theme="amber"] {
   --crt: #FFB000;
   --crt-dim: #996600;
   --crt-bright: #FFCC00;
   --crt-bg: #0A0A00;
   --crt-bg-light: #141400;
   --crt-error: #FF4400;
+  --crt-ok: #33CC66;
   --crt-border: #664400;
   --crt-glow: rgba(255, 176, 0, 0.4);
   --crt-glow-strong: rgba(255, 176, 0, 0.7);
   --crt-font: 'IBM Plex Mono', 'VT323', 'Courier New', monospace;
   --background: var(--crt-bg);
   --foreground: var(--crt);
+}
+
+/* --- Alternate CRT themes (data-theme on <html>) --- */
+[data-theme="green"] {
+  --crt: #33FF66;
+  --crt-dim: #1F9944;
+  --crt-bright: #88FFAA;
+  --crt-bg: #000A00;
+  --crt-bg-light: #001400;
+  --crt-error: #FF5555;
+  --crt-ok: #FFD23F;
+  --crt-border: #1F6633;
+  --crt-glow: rgba(51, 255, 102, 0.4);
+  --crt-glow-strong: rgba(51, 255, 102, 0.7);
+}
+
+[data-theme="cyan"] {
+  --crt: #3FE0FF;
+  --crt-dim: #1F86A0;
+  --crt-bright: #9FF3FF;
+  --crt-bg: #000A0F;
+  --crt-bg-light: #00141C;
+  --crt-error: #FF5577;
+  --crt-ok: #33CC66;
+  --crt-border: #1F5C70;
+  --crt-glow: rgba(63, 224, 255, 0.4);
+  --crt-glow-strong: rgba(63, 224, 255, 0.7);
+}
+
+[data-theme="magenta"] {
+  --crt: #FF4FD8;
+  --crt-dim: #A0308A;
+  --crt-bright: #FF9FEE;
+  --crt-bg: #0A000A;
+  --crt-bg-light: #140014;
+  --crt-error: #FF5555;
+  --crt-ok: #33CC66;
+  --crt-border: #66205A;
+  --crt-glow: rgba(255, 79, 216, 0.4);
+  --crt-glow-strong: rgba(255, 79, 216, 0.7);
+}
+
+[data-theme="ruby"] {
+  --crt: #FF4D4D;
+  --crt-dim: #A02A2A;
+  --crt-bright: #FF8A8A;
+  --crt-bg: #0A0000;
+  --crt-bg-light: #140000;
+  --crt-error: #FFB000;
+  --crt-ok: #33CC66;
+  --crt-border: #662020;
+  --crt-glow: rgba(255, 77, 77, 0.4);
+  --crt-glow-strong: rgba(255, 77, 77, 0.7);
+}
+
+[data-theme="mono"] {
+  --crt: #E8E8E8;
+  --crt-dim: #9A9A9A;
+  --crt-bright: #FFFFFF;
+  --crt-bg: #000000;
+  --crt-bg-light: #111111;
+  --crt-error: #FF5555;
+  --crt-ok: #A8E6A1;
+  --crt-border: #555555;
+  --crt-glow: rgba(255, 255, 255, 0.35);
+  --crt-glow-strong: rgba(255, 255, 255, 0.65);
 }
 
 /* --- Tailwind theme tokens --- */
@@ -33,6 +101,7 @@
   --color-crt-bg: var(--crt-bg);
   --color-crt-bg-light: var(--crt-bg-light);
   --color-crt-error: var(--crt-error);
+  --color-crt-ok: var(--crt-ok);
   --color-crt-border: var(--crt-border);
   --font-mono: var(--crt-font);
 }
@@ -696,6 +765,41 @@ a:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .page-enter {
+    animation: none;
+  }
+}
+
+/* ============================================
+   BANNER LAMP MARK
+   ============================================ */
+
+@keyframes lava-banner-a {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-24px); }
+}
+@keyframes lava-banner-b {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-18px); }
+}
+@keyframes lava-banner-c {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-12px); }
+}
+@keyframes lava-banner-pool {
+  0%, 100% { transform: scaleX(1); }
+  50% { transform: scaleX(0.85); }
+}
+
+.lava-banner-blob--a { animation: lava-banner-a 9s ease-in-out infinite; }
+.lava-banner-blob--b { animation: lava-banner-b 7s ease-in-out infinite; }
+.lava-banner-blob--c { animation: lava-banner-c 11s ease-in-out infinite; }
+.lava-banner-pool { transform-origin: 32px 74px; animation: lava-banner-pool 6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lava-banner-blob--a,
+  .lava-banner-blob--b,
+  .lava-banner-blob--c,
+  .lava-banner-pool {
     animation: none;
   }
 }

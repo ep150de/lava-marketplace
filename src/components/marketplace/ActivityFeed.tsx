@@ -56,8 +56,8 @@ export default function ActivityFeed({
               </span>
               {event.type === "SOLD" ? (
                 <>
-                  <span className="text-green-400">SOLD at</span>
-                  <span className="text-green-400">
+                  <span className="text-crt-ok">SOLD at</span>
+                  <span className="text-crt-ok">
                     {formatBtc(event.listing.priceSats)} BTC
                   </span>
                 </>

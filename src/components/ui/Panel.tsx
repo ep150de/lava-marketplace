@@ -13,7 +13,7 @@ interface PanelProps {
 const toneClasses: Record<PanelTone, string> = {
   default: "border-crt-border",
   danger: "border-crt-error",
-  success: "border-green-500",
+  success: "border-crt-ok",
   warning: "border-crt",
 };
 

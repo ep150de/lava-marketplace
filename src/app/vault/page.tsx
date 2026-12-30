@@ -661,7 +661,7 @@ python3 tools/pqsb_app.py    # browser builder on 127.0.0.1
                   </div>
                 )}
                 {deepResult && (
-                  <div className={deepResult.valid ? "text-green-500 space-y-1" : "text-crt-error space-y-1"}>
+                  <div className={deepResult.valid ? "text-crt-ok space-y-1" : "text-crt-error space-y-1"}>
                     <div>{deepResult.valid ? "SCRIPT HASH MATCHES ADDRESS" : "VERIFICATION FAILED"}</div>
                     <div className="text-crt-dim">SCRIPT {deepResult.scriptLength} BYTES</div>
                     {deepResult.layoutHint && <div className="text-crt-dim">{deepResult.layoutHint}</div>}
@@ -729,7 +729,7 @@ python3 tools/pqsb_app.py    # browser builder on 127.0.0.1
             </div>
             {externalError && <div className="text-crt-error">{externalError}</div>}
             {externalStats && !externalError && (
-              <div className="text-green-500">
+              <div className="text-crt-ok">
                 FRESH ADDRESS: 0 transactions. You must still control its private key.
               </div>
             )}
@@ -790,7 +790,7 @@ python3 tools/pqsb_app.py    # browser builder on 127.0.0.1
           {busy && <Loader text={step.toUpperCase()} variant="cursor" />}
           {step === "error" && <div className="text-crt-error">ERROR: {error}</div>}
           {step === "complete" && txid && (
-            <div className="text-green-500">
+            <div className="text-crt-ok">
               VAULTED. TXID: {txid.slice(0, 16)}...{" "}
               <a href={`https://mempool.space/tx/${txid}`} target="_blank" rel="noopener noreferrer" className="text-crt-bright">[MEMPOOL]</a>
             </div>

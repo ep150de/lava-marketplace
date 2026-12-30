@@ -107,7 +107,7 @@ export default function UnlockModal({
           </div>
           <div className="flex justify-between">
             <span className="text-crt-dim">LOCK EXPIRED:</span>
-            <span className="text-green-500">{formatLocktime(timelock.locktime)}</span>
+            <span className="text-crt-ok">{formatLocktime(timelock.locktime)}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-crt-dim">DESTINATION:</span>
@@ -208,7 +208,7 @@ export default function UnlockModal({
 
             {step === "complete" && txid && (
               <div className="space-y-2">
-                <div className="text-green-500 text-xs font-mono">
+                <div className="text-crt-ok text-xs font-mono">
                   &gt; TIMELOCK UNLOCKED SUCCESSFULLY!
                 </div>
                 <div className="text-crt-dim text-xs font-mono">

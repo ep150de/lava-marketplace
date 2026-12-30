@@ -66,7 +66,7 @@ export default function WalletModal({ isOpen, onClose }: WalletModalProps) {
                   </div>
                   <div className="text-xs">
                     {installed ? (
-                      <span className="text-green-500">[READY]</span>
+                      <span className="text-crt-ok">[READY]</span>
                     ) : (
                       <a
                         href={info.url}
